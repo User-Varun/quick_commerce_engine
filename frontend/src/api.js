@@ -1,0 +1,191 @@
+const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || "http://localhost:8080/api"
+).replace(/\/+$/, "");
+
+const TOKEN_KEY = "quickcart.accessToken";
+const PROFILE_KEY = "quickcart.profile";
+const CART_KEY = "quickcart.cart";
+
+export class ApiError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+async function request(path, { method = "GET", body, authenticated = true } = {}) {
+  const headers = { Accept: "application/json" };
+  const token = localStorage.getItem(TOKEN_KEY);
+
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (authenticated && token) headers.Authorization = `Bearer ${token}`;
+
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError("Could not reach the server. Check that the backend is running.");
+  }
+
+  const text = await response.text();
+  let data = text;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+  }
+
+  if (!response.ok) {
+    const message =
+      typeof data === "string"
+        ? data
+        : data?.message || data?.error || `Request failed (${response.status})`;
+    throw new ApiError(message, response.status);
+  }
+  return data;
+}
+
+function collectionFrom(data, keys) {
+  if (Array.isArray(data)) return data;
+  for (const key of keys) {
+    if (Array.isArray(data?.[key])) return data[key];
+  }
+  return [];
+}
+
+export function normalizeProduct(row) {
+  const item = row?.product || row;
+  return {
+    id: item?.id ?? item?.productId ?? row?.productId,
+    name: item?.name ?? item?.productName ?? row?.name ?? "Unnamed product",
+    category: item?.category ?? row?.category ?? "Everyday",
+    price: Number(item?.price ?? row?.price ?? 0),
+    available:
+      item?.active !== false &&
+      row?.available !== false &&
+      Number(row?.onHandQuantity ?? row?.quantity ?? 1) > 0,
+    stock: row?.onHandQuantity ?? row?.quantity ?? null,
+  };
+}
+
+function normalizeCartItem(row) {
+  const product = normalizeProduct(row);
+  return {
+    ...product,
+    id: product.id ?? row?.id,
+    quantity: Math.max(1, Number(row?.quantity ?? row?.count ?? 1)),
+  };
+}
+
+export function getSavedProfile() {
+  try {
+    return JSON.parse(localStorage.getItem(PROFILE_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+export function saveProfile(profile) {
+  localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+}
+
+export function getSavedCart() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CART_KEY) || "[]");
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCart(cart) {
+  localStorage.setItem(CART_KEY, JSON.stringify(cart));
+}
+
+export function getUserIdFromToken() {
+  try {
+    const token = localStorage.getItem(TOKEN_KEY);
+    const payload = token?.split(".")[1];
+    if (!payload) return null;
+    const claims = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
+    return claims.userId ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export const api = {
+  async login(email, password) {
+    const result = await request("/auth/login", {
+      method: "POST",
+      body: { email, password },
+      authenticated: false,
+    });
+    const token = result?.token ?? result?.accessToken;
+    if (typeof token !== "string" || !token) {
+      throw new ApiError("The server did not return an access token.");
+    }
+    localStorage.setItem(TOKEN_KEY, token);
+  },
+
+  async register(name, email, password) {
+    return request("/auth/register", {
+      method: "POST",
+      body: { name, email, password },
+      authenticated: false,
+    });
+  },
+
+  async products() {
+    const data = await request("/products", { authenticated: false });
+    return collectionFrom(data, ["products", "items", "content"]).map(normalizeProduct);
+  },
+
+  async cart() {
+    const data = await request("/customer/cart");
+    return collectionFrom(data, ["items", "cartItems", "products"]).map(normalizeCartItem);
+  },
+
+  async profile() {
+    const data = await request("/customer/profile");
+    return data?.profile ?? data;
+  },
+
+  async addToCart(productId, quantity = 1) {
+    return request("/customer/add-to-cart", {
+      method: "POST",
+      body: { productId: Number(productId), quantity },
+    });
+  },
+
+  async addAddress({ latitude, longitude, isDefault = true }) {
+    const userId = getUserIdFromToken();
+    if (userId === null) {
+      throw new ApiError("Could not read the customer ID from the login token.");
+    }
+    return request("/customer/add-address", {
+      method: "POST",
+      body: {
+        userId: Number(userId),
+        lat: Number(latitude),
+        lng: Number(longitude),
+        isDefault,
+      },
+    });
+  },
+
+  logout() {
+    localStorage.removeItem(TOKEN_KEY);
+  },
+
+  isAuthenticated() {
+    return Boolean(localStorage.getItem(TOKEN_KEY));
+  },
+};

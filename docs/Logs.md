@@ -1,5 +1,20 @@
+nov 29 
+- fixed the problem where request were throwing error in console instead of returning a proper response (happening due to wrong base packing in global exception handler, was looking into just one controller and not all controllers in the app)
+- implemented controller method for add address
+- add to cart implemented successfully 
+- frontend is implemented :- auth is working, remaining routes to be integrated.
+- now show products is needed.
+- where I'm at :- implementing getProducts method backend in customerService and Controller then will integrate this with the frontend to load products
+# pending work
+- refactoring is needed (appropriate responses from methods, not just returning a string , user should get http response even when request fail, showing why it failed)
+- better structure for code might be needed.
+- also refactor the req paths in controllers (it should follow REST api principles )
+- add swagger so can visualize the project better
+- host on aws by creating account from mom's details
+
+
 nov 27 
-- add customer address endpoint 
+- add customer address endpoint implemented
 - finished the add to cart method
 - next check if add to cart functionality is working or needs more fixing
 
