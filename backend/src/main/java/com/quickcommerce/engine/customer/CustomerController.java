@@ -3,12 +3,10 @@ package com.quickcommerce.engine.customer;
 import com.quickcommerce.engine.auth.service.CustomUserDetails;
 import com.quickcommerce.engine.common.exceptions.DarkstoreNotFoundException;
 import com.quickcommerce.engine.common.exceptions.InventoryItemNotFoundException;
-import com.quickcommerce.engine.customer.dto.AddCustomerAddresssRequest;
-import com.quickcommerce.engine.customer.dto.AddToCartRequest;
-import com.quickcommerce.engine.customer.dto.PopulateHomePageResponse;
+import com.quickcommerce.engine.customer.dto.*;
+import com.quickcommerce.engine.customer.model.CartItem;
 import com.quickcommerce.engine.customer.model.CustomerProfile;
 import com.quickcommerce.engine.darkstore.DarkStoreService;
-import com.quickcommerce.engine.customer.dto.GetNearestStoreRequest;
 import com.quickcommerce.engine.darkstore.model.DarkStore;
 import com.quickcommerce.engine.inventory.DarkStoreInventoryRepository;
 import com.quickcommerce.engine.inventory.DarkStoreInventoryService;
@@ -19,6 +17,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @RestController
@@ -57,9 +56,24 @@ public class CustomerController {
      * show customer all the products available at the nearest darkstore
      * @return
      */
-    @PostMapping("/products")
-    public ResponseEntity<String> getProducts(long customerId){
-        return ResponseEntity.ok().body("to be implemented");
+    @GetMapping("/products")
+    public ResponseEntity<List<GetProductsResponse>> getProducts(@AuthenticationPrincipal CustomUserDetails userDetails){
+
+        long customerId = userDetails.getRoleId();
+
+        List<GetProductsResponse> responses = new ArrayList<>(customerService.getProducts(customerId));
+
+        return ResponseEntity.ok().body(responses);
     }
+
+    @GetMapping("/cart")
+    public ResponseEntity<List<CartItemDto>> getCustomerCartProducts(@AuthenticationPrincipal CustomUserDetails userDetails){
+        long customerId = userDetails.getRoleId();
+
+        List<CartItemDto> responses = new ArrayList<>(customerService.getCustomerCartProducts(customerId));
+
+        return ResponseEntity.ok().body(responses);
+    }
+
 
 }

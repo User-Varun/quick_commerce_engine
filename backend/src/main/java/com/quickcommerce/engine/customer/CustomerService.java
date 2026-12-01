@@ -1,10 +1,7 @@
 package com.quickcommerce.engine.customer;
 
 import com.quickcommerce.engine.common.exceptions.*;
-import com.quickcommerce.engine.customer.dto.AddCustomerAddresssRequest;
-import com.quickcommerce.engine.customer.dto.AddToCartRequest;
-import com.quickcommerce.engine.customer.dto.GetNearestStoreRequest;
-import com.quickcommerce.engine.customer.dto.GetProductsResponse;
+import com.quickcommerce.engine.customer.dto.*;
 import com.quickcommerce.engine.customer.model.CartItem;
 import com.quickcommerce.engine.customer.model.CustomerAddress;
 import com.quickcommerce.engine.customer.model.CustomerCart;
@@ -24,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.RequestMapping;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -71,6 +69,9 @@ public class CustomerService {
 
         if(item == null) return "no item found with given product id or item not available at darkstore";
 
+        // quantity should not exceed the inventory's on hand quantity;
+        if(item.getOnHandQuantity() < request.getQuantity()) throw new OutOfStockException(item.getProduct().getName() +  " is out of stock");
+
 
         // find customer cart
         CustomerCart cart =  cartRepository.findByCustomerId(customer.getId()).orElseThrow(() -> new CartNotFoundException(String.valueOf(customer.getId())));
@@ -108,6 +109,7 @@ public class CustomerService {
         return "Saved to cart Successfully, Quantity: " + saved.getQuantity();
     }
 
+    @Transactional
     public String addAddress(AddCustomerAddresssRequest req){
 
         long userId = req.userId();
@@ -134,7 +136,8 @@ public class CustomerService {
         return "address saved successfully";
     }
 
-    public GetProductsResponse getProducts(long customerId){
+    @Transactional
+    public List<GetProductsResponse> getProducts(long customerId){
         // load customer
         CustomerProfile customer = customerRepository.findById(customerId)
                 .orElseThrow(() -> new CustomerNotFoundException("customerId: " + customerId));
@@ -149,21 +152,53 @@ public class CustomerService {
                 .orElseThrow(() -> new DarkstoreNotFoundException("lat and lng :" + lat + " " + lng));
 
         // get all products from that darkstore
-        List<InventoryItem> items = darkStoreInventoryRepository.findAllByDarkStoreId(darkStore)
+        List<InventoryItem> items = darkStoreInventoryRepository.findAllByDarkStoreId(darkStore.getId())
                 .orElseThrow(() -> new ProductNotFoundException("no products found at the darkstore"));
 
 
+        List<GetProductsResponse> responses = new ArrayList<>();
 
-        long darkStoreId = darkStore.getId();
+        items.forEach((item) -> {
+            GetProductsResponse temp = new GetProductsResponse();
+
+            temp.setDarkStoreId(item.getDarkStore().getId());
+            temp.setProductId(item.getProduct().getId());
+            temp.setName(item.getProduct().getName());
+            temp.setPrice(item.getProduct().getPrice());
+            temp.setCategory(item.getProduct().getCategory());
+            temp.setOnHandQuantity(item.getOnHandQuantity());
+            temp.setReservedQuantity(item.getReservedQuantity());
+
+             responses.add(temp);
+        });
 
 
-
-        GetProductsResponse response = new GetProductsResponse(darkStoreId);
-
-
-
+        return responses;
     }
 
+    @Transactional
+    public List<CartItemDto> getCustomerCartProducts(long customerId){
+
+        CustomerProfile customer = customerRepository.findById(customerId)
+                .orElseThrow(() -> new CustomerNotFoundException("customer Id: " + customerId));
+
+        List<CartItem> cartItems = customer.getCart().getItems();
+
+        List<CartItemDto> response = new ArrayList<>();
+
+        cartItems.forEach((item) -> {
+            CartItemDto temp = new CartItemDto();
+
+            temp.setItemId(item.getId());
+            temp.setName(item.getProduct().getName());
+            temp.setCategory(item.getProduct().getCategory());
+            temp.setPrice(item.getProduct().getPrice());
+            temp.setQuantity(item.getQuantity());
+
+            response.add(temp);
+        });
+        return response;
+    }
 
     private CustomerAddress getDefaultAddress(CustomerProfile customer){
         return customer.getAddresses()

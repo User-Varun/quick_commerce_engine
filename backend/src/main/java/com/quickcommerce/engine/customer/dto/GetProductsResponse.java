@@ -1,12 +1,16 @@
 package com.quickcommerce.engine.customer.dto;
 
-public record GetProductsResponse(
-        long darkStoreId,
-        long productId,
-        String name,
-        double price,
-        String category,
-        Integer onHandQuantity,
-        Integer reservedQuantity
-)  {
+import lombok.Data;
+
+@Data
+public class GetProductsResponse {
+
+    private long darkStoreId;
+    private long productId;
+    private String name;
+    private double price;
+    private String category;
+    private int onHandQuantity;
+    private int reservedQuantity;
+
 }

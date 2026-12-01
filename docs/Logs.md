@@ -1,11 +1,22 @@
-nov 29 
+# nov 30 
+- implemented getProducts, getCartProducts for customer 
+- fixed the bug where hibernate can't lazy load the inner entity coz session closed, solved by making the service transactional
+- products and cart items are showing up on frontend.
+## pending work
+- add address endpoint (reuse the private service method)
+- profile (show current user's profile)
+
+
+
+
+# nov 29 
 - fixed the problem where request were throwing error in console instead of returning a proper response (happening due to wrong base packing in global exception handler, was looking into just one controller and not all controllers in the app)
 - implemented controller method for add address
 - add to cart implemented successfully 
 - frontend is implemented :- auth is working, remaining routes to be integrated.
 - now show products is needed.
 - where I'm at :- implementing getProducts method backend in customerService and Controller then will integrate this with the frontend to load products
-# pending work
+## pending work
 - refactoring is needed (appropriate responses from methods, not just returning a string , user should get http response even when request fail, showing why it failed)
 - better structure for code might be needed.
 - also refactor the req paths in controllers (it should follow REST api principles )
@@ -13,14 +24,14 @@ nov 29
 - host on aws by creating account from mom's details
 
 
-nov 27 
+# nov 27 
 - add customer address endpoint implemented
 - finished the add to cart method
 - next check if add to cart functionality is working or needs more fixing
 
 
 
-nov 25 
+# nov 25 
 - created JwtAuthFilter that will validate (non public) http requests and validates them (contains jwt token or not and if it's valid )
 - i choose to do auth with email & password , i could also have done using username & password
 - now my requests are authenticating, role based interactions will need to be set (later)
@@ -32,7 +43,7 @@ nov 25 (1:23pm)
 - next is user adding the product to the cart.
 
 
-nov 24
+# nov 24
 - made progress in add to cart functionality , check the routes for add a product to customer cart (role base auth rules will add later)
 - in the auth fix the issue of needing to read the access token when it comes from the request. (for requeest to be used, rn giving 403 on every request besides login and register)
 

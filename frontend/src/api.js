@@ -77,9 +77,13 @@ export function normalizeProduct(row) {
 
 function normalizeCartItem(row) {
   const product = normalizeProduct(row);
+  const productId = product.id ?? row?.productId;
+  const cartItemId = row?.itemId ?? row?.id;
   return {
     ...product,
-    id: product.id ?? row?.id,
+    id: productId ?? cartItemId,
+    productId,
+    cartItemId,
     quantity: Math.max(1, Number(row?.quantity ?? row?.count ?? 1)),
   };
 }
@@ -144,7 +148,7 @@ export const api = {
   },
 
   async products() {
-    const data = await request("/products", { authenticated: false });
+    const data = await request("/customer/products", );
     return collectionFrom(data, ["products", "items", "content"]).map(normalizeProduct);
   },
 

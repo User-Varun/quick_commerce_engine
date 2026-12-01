@@ -72,6 +72,7 @@ function App() {
   const [loadingProducts, setLoadingProducts] = useState(false);
   const [notice, setNotice] = useState(null);
   const [productMessage, setProductMessage] = useState("");
+  const [pendingAdds, setPendingAdds] = useState(() => new Set());
 
   const notify = useCallback((message, tone = "success") => {
     setNotice({ message, tone });
@@ -79,9 +80,12 @@ function App() {
     notify.timeout = window.setTimeout(() => setNotice(null), 4200);
   }, []);
 
-  const updateCart = useCallback((nextCart) => {
-    setCart(nextCart);
-    saveCart(nextCart);
+  const updateCart = useCallback((update) => {
+    setCart((currentCart) => {
+      const nextCart = typeof update === "function" ? update(currentCart) : update;
+      saveCart(nextCart);
+      return nextCart;
+    });
   }, []);
 
   const loadProducts = useCallback(async () => {
@@ -125,8 +129,8 @@ function App() {
   }, [notify, updateCart]);
 
   useEffect(() => {
-    loadProducts();
-  }, [loadProducts]);
+    if (authenticated) loadProducts();
+  }, [authenticated, loadProducts]);
 
   useEffect(() => {
     if (authenticated) loadCustomerData();
@@ -147,34 +151,50 @@ function App() {
   }, [category, products, query]);
 
   const handleAdd = async (product) => {
+    if (pendingAdds.has(product.id)) return;
+    setPendingAdds((current) => new Set(current).add(product.id));
     try {
       await api.addToCart(product.id);
-      updateCart(mergeCartItem(cart, product));
       notify(`${product.name} added to your cart.`);
     } catch (error) {
-      updateCart(mergeCartItem(cart, product));
       notify(`Saved on this device. Server cart sync failed: ${error.message}`, "info");
+    } finally {
+      updateCart((currentCart) => mergeCartItem(currentCart, product));
+      setPendingAdds((current) => {
+        const next = new Set(current);
+        next.delete(product.id);
+        return next;
+      });
     }
   };
 
   const handleQuantity = async (item, change) => {
-    const nextQuantity = item.quantity + change;
+    const product = products.find(
+      (entry) =>
+        entry.id === item.productId ||
+        entry.id === item.id ||
+        entry.name.toLowerCase() === item.name.toLowerCase(),
+    );
     if (change > 0) {
-      try {
-        await api.addToCart(item.id);
-      } catch (error) {
-        notify(`Cart saved on this device; server sync failed: ${error.message}`, "info");
+      if (product?.id != null) {
+        try {
+          await api.addToCart(product.id);
+        } catch (error) {
+          notify(`Cart saved on this device; server sync failed: ${error.message}`, "info");
+        }
+      } else {
+        notify("Quantity updated on this device; product could not be matched to the catalog.", "info");
       }
     } else {
       notify("Quantity updated on this device. Server cart editing is not available yet.", "info");
     }
 
-    updateCart(
-      nextQuantity <= 0
-        ? cart.filter((entry) => entry.id !== item.id)
-        : cart.map((entry) =>
-            entry.id === item.id ? { ...entry, quantity: nextQuantity } : entry,
-          ),
+    updateCart((currentCart) =>
+      currentCart.flatMap((entry) => {
+        if (!sameCartItem(entry, item)) return [entry];
+        const quantity = entry.quantity + change;
+        return quantity > 0 ? [{ ...entry, quantity }] : [];
+      }),
     );
   };
 
@@ -257,6 +277,7 @@ function App() {
             message={productMessage}
             onReload={loadProducts}
             onAdd={handleAdd}
+            pendingAdds={pendingAdds}
             cart={cart}
             onOpenCart={() => setScreen("cart")}
           />
@@ -282,14 +303,31 @@ function App() {
   );
 }
 
+function sameCartItem(left, right) {
+  if (left.productId != null && right.productId != null) {
+    return left.productId === right.productId;
+  }
+  if (left.cartItemId != null && right.cartItemId != null) {
+    return left.cartItemId === right.cartItemId;
+  }
+  return left.id === right.id || left.name === right.name;
+}
+
 function mergeCartItem(cart, product) {
-  const existing = cart.find((item) => item.id === product.id);
+  const existing = cart.find(
+    (item) =>
+      item.productId === product.id ||
+      item.id === product.id ||
+      item.name === product.name,
+  );
   if (existing) {
     return cart.map((item) =>
-      item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item,
+      sameCartItem(item, existing)
+        ? { ...item, id: product.id, productId: product.id, quantity: item.quantity + 1 }
+        : item,
     );
   }
-  return [...cart, { ...product, quantity: 1 }];
+  return [...cart, { ...product, productId: product.id, quantity: 1 }];
 }
 
 function AuthScreen({ onAuthenticated, notify }) {
@@ -360,7 +398,7 @@ function AuthScreen({ onAuthenticated, notify }) {
   );
 }
 
-function HomeScreen({ products, totalProducts, query, onQueryChange, category, onCategoryChange, loading, message, onReload, onAdd, cart, onOpenCart }) {
+function HomeScreen({ products, totalProducts, query, onQueryChange, category, onCategoryChange, loading, message, onReload, onAdd, pendingAdds, cart, onOpenCart }) {
   return (
     <div className="page-wrap">
       <section className="hero-banner">
@@ -375,20 +413,25 @@ function HomeScreen({ products, totalProducts, query, onQueryChange, category, o
         <div className="section-heading"><div><div className="section-kicker">A FEW OF OUR FAVORITES</div><h2>Find your <em>everyday.</em></h2></div><button className="text-button" onClick={() => { onCategoryChange("All items"); onQueryChange(""); }}>See everything <ArrowUpRight size={16} /></button></div>
         <div className="catalog-tools"><div className="category-list">{categories.map((item) => <button key={item.name} className={`category-chip ${category === item.name ? "chosen" : ""}`} onClick={() => onCategoryChange(item.name)}><span className={item.color}>{item.emoji}</span>{item.name}</button>)}</div><label className="search-box"><Search size={17} /><input placeholder="Search anything good…" value={query} onChange={(event) => onQueryChange(event.target.value)} /><kbd>⌘ K</kbd></label></div>
         {message && <div className="backend-message" role="status"><div><Sparkles size={18} /><span><strong>Waiting on the product shelf</strong><small>{message}</small></span></div><button onClick={onReload}>Try again <ArrowRight size={15} /></button></div>}
-        {loading ? <div className="empty-products"><span className="loader" /> Loading fresh picks…</div> : products.length > 0 ? <div className="product-grid">{products.map((product) => <ProductCard key={product.id} product={product} cart={cart} onAdd={() => onAdd(product)} />)}</div> : <div className="empty-products"><div className="empty-emoji">{query ? "🔎" : "🧺"}</div><strong>{query ? "No matches just yet." : totalProducts ? "Nothing in this shelf right now." : "Your fresh picks are on their way."}</strong><p>{query ? "Try a different search or category." : "Once products are available from the backend, they’ll show up here."}</p><button className="text-button" onClick={() => { onCategoryChange("All items"); onQueryChange(""); }}>Browse all items <ArrowRight size={15} /></button></div>}
+        {loading ? <div className="empty-products"><span className="loader" /> Loading fresh picks…</div> : products.length > 0 ? <div className="product-grid">{products.map((product) => <ProductCard key={product.id} product={product} cart={cart} adding={pendingAdds.has(product.id)} onAdd={() => onAdd(product)} />)}</div> : <div className="empty-products"><div className="empty-emoji">{query ? "🔎" : "🧺"}</div><strong>{query ? "No matches just yet." : totalProducts ? "Nothing in this shelf right now." : "Your fresh picks are on their way."}</strong><p>{query ? "Try a different search or category." : "Once products are available from the backend, they’ll show up here."}</p><button className="text-button" onClick={() => { onCategoryChange("All items"); onQueryChange(""); }}>Browse all items <ArrowRight size={15} /></button></div>}
       </section>
       <footer className="page-footer"><span>© 2025 QUICKCART</span><span>GOOD THINGS, QUICKLY. <Leaf size={13} /></span></footer>
     </div>
   );
 }
 
-function ProductCard({ product, cart, onAdd }) {
-  const amount = cart.find((item) => item.id === product.id)?.quantity || 0;
+function ProductCard({ product, cart, adding, onAdd }) {
+  const amount = cart.find(
+    (item) =>
+      item.productId === product.id ||
+      item.id === product.id ||
+      item.name === product.name,
+  )?.quantity || 0;
   const categoryClass = String(product.category).toLowerCase().replace(/[^a-z]+/g, "-");
   return (
     <article className="product-card">
       <div className={`product-art art-${categoryClass}`}><span className="product-emoji">{productArt(product.category)}</span><span className="product-badge">FRESH PICK</span><button className="favorite-button" title="Favorite coming soon"><Sparkles size={15} /></button></div>
-      <div className="product-details"><span className="product-category">{product.category}</span><h3>{product.name}</h3><div className="product-card-bottom"><div><strong>{money.format(product.price)}</strong><small> / each</small></div><button className={amount ? "add-button added" : "add-button"} onClick={onAdd} aria-label={`Add ${product.name} to cart`}>{amount ? <><Check size={15} /> {amount}</> : <><Plus size={16} /> Add</>}</button></div></div>
+      <div className="product-details"><span className="product-category">{product.category}</span><h3>{product.name}</h3><div className="product-card-bottom"><div><strong>{money.format(product.price)}</strong><small> / each</small></div><button className={amount ? "add-button added" : "add-button"} onClick={onAdd} disabled={adding} aria-label={`Add ${product.name} to cart`}>{adding ? "Adding…" : amount ? <><Check size={15} /> {amount}</> : <><Plus size={16} /> Add</>}</button></div></div>
     </article>
   );
 }
