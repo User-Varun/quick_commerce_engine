@@ -12,5 +12,6 @@ public class GetProductsResponse {
     private String category;
     private int onHandQuantity;
     private int reservedQuantity;
+    private int availableQuantity;
 
 }

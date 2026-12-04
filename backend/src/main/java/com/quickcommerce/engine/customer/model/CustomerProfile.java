@@ -2,14 +2,16 @@ package com.quickcommerce.engine.customer.model;
 
 import com.quickcommerce.engine.user.model.User;
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
 
 import java.util.ArrayList;
 import java.util.List;
 
 @Entity
 @Table(name = "customer_profiles")
-@Data
+@Getter
+@Setter
 public class CustomerProfile {
 
     @Id

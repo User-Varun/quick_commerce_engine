@@ -1,13 +1,15 @@
 package com.quickcommerce.engine.customer.model;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
 
 import java.math.BigDecimal;
 
 @Entity
 @Table(name = "customer_addresses")
-@Data
+@Getter
+@Setter
 public class CustomerAddress {
 
     @Id

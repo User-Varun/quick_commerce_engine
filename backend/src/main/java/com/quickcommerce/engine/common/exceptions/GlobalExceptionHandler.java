@@ -74,7 +74,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(OutOfStockException.class)
     public ResponseEntity<ApiErrorResponse> handleOutOfStock(OutOfStockException ex){
-        return error(HttpStatus.NOT_FOUND , "NOT_FOUND" , ex.getMessage());
+        return error(HttpStatus.CONFLICT , "OUT_OF_STOCK" , ex.getMessage());
     }
 
 

@@ -2,14 +2,16 @@ package com.quickcommerce.engine.customer.model;
 
 import jakarta.persistence.*;
 import com.quickcommerce.engine.product.model.Product;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
 
 import java.util.ArrayList;
 import java.util.List;
 
 @Entity
 @Table(name = "customer_cart")
-@Data
+@Getter
+@Setter
 public class CustomerCart {
 
     @Id

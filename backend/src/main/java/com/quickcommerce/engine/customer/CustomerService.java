@@ -9,7 +9,6 @@ import com.quickcommerce.engine.customer.model.CustomerProfile;
 import com.quickcommerce.engine.customer.repository.CartItemRepository;
 import com.quickcommerce.engine.customer.repository.CustomerCartRepository;
 import com.quickcommerce.engine.customer.repository.CustomerRepository;
-import com.quickcommerce.engine.darkstore.DarkStoreRepository;
 import com.quickcommerce.engine.darkstore.DarkStoreService;
 import com.quickcommerce.engine.darkstore.model.DarkStore;
 import com.quickcommerce.engine.inventory.DarkStoreInventoryRepository;
@@ -19,7 +18,6 @@ import com.quickcommerce.engine.product.ProductRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.bind.annotation.RequestMapping;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -56,21 +54,20 @@ public class CustomerService {
 
 
         // get nearest darkstore
-        DarkStore darkStore = darkStoreService.getNearestStore(address.getLatitude() , address.getLongitude()).orElse(null);
-
-        // if darkstore not found
-        if(darkStore == null) return "darkstore not found , can't add item to cart";
+        DarkStore darkStore = darkStoreService.getNearestStore(address.getLatitude(), address.getLongitude())
+                .orElseThrow(() -> new DarkstoreNotFoundException(
+                        "No store delivers to the default address"));
 
 
         // check if item present in the inventory at nearest darkstore
         InventoryItem item = darkStoreInventoryRepository
                 .findByDarkStoreIdAndProductId(darkStore.getId() , request.getProductId())
-                .orElse(null);
+                .orElseThrow(() -> new InventoryItemNotFoundException(
+                        "productId: " + request.getProductId()));
 
-        if(item == null) return "no item found with given product id or item not available at darkstore";
-
-        // quantity should not exceed the inventory's on hand quantity;
-        if(item.getOnHandQuantity() < request.getQuantity()) throw new OutOfStockException(item.getProduct().getName() +  " is out of stock");
+        if (item.getOnHandQuantity() - item.getReservedQuantity() < request.getQuantity()) {
+            throw new OutOfStockException(item.getProduct().getName() + " is out of stock");
+        }
 
 
         // find customer cart
@@ -78,16 +75,17 @@ public class CustomerService {
 
 
         // check if product exists in customer's cart
-        CartItem cartItem  = cartItemRepository.findByProductId(request.getProductId()).orElse(null);
+        CartItem cartItem = cartItemRepository
+                .findByCartIdAndProductId(cart.getId(), request.getProductId())
+                .orElse(null);
 
 
         if(cartItem != null){
-            // increase quantity;
-            if(item.getOnHandQuantity() > request.getQuantity()){
-                cartItem.setQuantity(item.getOnHandQuantity());
-            }else{
-                cartItem.setQuantity(cartItem.getQuantity() + request.getQuantity());
+            int nextQuantity = cartItem.getQuantity() + request.getQuantity();
+            if (nextQuantity > item.getOnHandQuantity() - item.getReservedQuantity()) {
+                throw new OutOfStockException(item.getProduct().getName() + " is out of stock");
             }
+            cartItem.setQuantity(nextQuantity);
 
 
         }else{
@@ -96,9 +94,8 @@ public class CustomerService {
             cartItem.setQuantity(request.getQuantity());
             cartItem.setCart(cart);
 
-            Product product = productRepository.findById(request.getProductId()).orElse(null);
-
-            if(product == null) return "can't find product in the repository, so can't add product to cart";
+            Product product = productRepository.findById(request.getProductId())
+                    .orElseThrow(() -> new ProductNotFoundException(String.valueOf(request.getProductId())));
 
             cartItem.setProduct(product);
         }
@@ -110,17 +107,20 @@ public class CustomerService {
     }
 
     @Transactional
-    public String addAddress(AddCustomerAddresssRequest req){
-
-        long userId = req.userId();
+    public String addAddress(long userId, AddCustomerAddresssRequest req){
         double lat = req.lat();
         double lng = req.lng();
         boolean isDefault = req.isDefault();
 
-        CustomerProfile customerProfile = customerRepository.findByUser_Id(userId).orElse(null);
+        CustomerProfile customerProfile = customerRepository.findByUser_Id(userId)
+                .orElseThrow(() -> new CustomerNotFoundException("userId: " + userId));
 
-        System.out.println(userId);
-        if(customerProfile == null) return "user Profile not found";
+        if (customerProfile.getAddresses().isEmpty()) {
+            isDefault = true;
+        }
+        if (isDefault) {
+            customerProfile.getAddresses().forEach(address -> address.setIsDefault(false));
+        }
 
         CustomerAddress address = new CustomerAddress();
 
@@ -168,6 +168,7 @@ public class CustomerService {
             temp.setCategory(item.getProduct().getCategory());
             temp.setOnHandQuantity(item.getOnHandQuantity());
             temp.setReservedQuantity(item.getReservedQuantity());
+            temp.setAvailableQuantity(item.getOnHandQuantity() - item.getReservedQuantity());
 
              responses.add(temp);
         });
@@ -190,6 +191,7 @@ public class CustomerService {
             CartItemDto temp = new CartItemDto();
 
             temp.setItemId(item.getId());
+            temp.setProductId(item.getProduct().getId());
             temp.setName(item.getProduct().getName());
             temp.setCategory(item.getProduct().getCategory());
             temp.setPrice(item.getProduct().getPrice());
@@ -200,10 +202,37 @@ public class CustomerService {
         return response;
     }
 
+    @Transactional
+    public void setCartQuantity(long userId, long productId, int quantity) {
+        CustomerProfile customer = customerRepository.findByUser_Id(userId)
+                .orElseThrow(() -> new CustomerNotFoundException("userId: " + userId));
+        CustomerCart cart = cartRepository.findByCustomerId(customer.getId())
+                .orElseThrow(() -> new CartNotFoundException(String.valueOf(customer.getId())));
+        CartItem item = cartItemRepository.findByCartIdAndProductId(cart.getId(), productId)
+                .orElseThrow(() -> new ProductNotFoundException(String.valueOf(productId)));
+
+        if (quantity == 0) {
+            cartItemRepository.delete(item);
+            return;
+        }
+
+        CustomerAddress address = getDefaultAddress(customer);
+        DarkStore store = darkStoreService.getNearestStore(address.getLatitude(), address.getLongitude())
+                .orElseThrow(() -> new DarkstoreNotFoundException("No store delivers to the default address"));
+        InventoryItem inventory = darkStoreInventoryRepository
+                .findByDarkStoreIdAndProductId(store.getId(), productId)
+                .orElseThrow(() -> new InventoryItemNotFoundException("productId: " + productId));
+        if (quantity > inventory.getOnHandQuantity() - inventory.getReservedQuantity()) {
+            throw new OutOfStockException(inventory.getProduct().getName() + " is out of stock");
+        }
+        item.setQuantity(quantity);
+        cartItemRepository.save(item);
+    }
+
     private CustomerAddress getDefaultAddress(CustomerProfile customer){
         return customer.getAddresses()
                 .stream()
-                .filter(CustomerAddress::getIsDefault)
+                .filter(address -> Boolean.TRUE.equals(address.getIsDefault()))
                 .findFirst()
                 .orElseThrow(() -> new CustomerAddressNotFoundException(
                         "No default address found"

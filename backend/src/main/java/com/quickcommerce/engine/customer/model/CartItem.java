@@ -2,10 +2,12 @@ package com.quickcommerce.engine.customer.model;
 
 import com.quickcommerce.engine.product.model.Product;
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
 
 @Entity
-@Data
+@Getter
+@Setter
 @Table(name = "cart_item" , uniqueConstraints = {
         @UniqueConstraint(
                 columnNames = {"cart_id" , "product_id"}

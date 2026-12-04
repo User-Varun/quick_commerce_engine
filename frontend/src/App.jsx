@@ -65,6 +65,9 @@ function App() {
   const [authenticated, setAuthenticated] = useState(api.isAuthenticated());
   const [screen, setScreen] = useState("home");
   const [products, setProducts] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [checkingOut, setCheckingOut] = useState(false);
+  const [payingOrderId, setPayingOrderId] = useState(null);
   const [cart, setCart] = useState(getSavedCart());
   const [profile, setProfile] = useState(getSavedProfile());
   const [query, setQuery] = useState("");
@@ -128,6 +131,14 @@ function App() {
     }
   }, [notify, updateCart]);
 
+  const loadOrders = useCallback(async () => {
+    try {
+      setOrders(await api.orders());
+    } catch (error) {
+      notify(`Could not load order history: ${error.message}`, "info");
+    }
+  }, [notify]);
+
   useEffect(() => {
     if (authenticated) loadProducts();
   }, [authenticated, loadProducts]);
@@ -135,6 +146,16 @@ function App() {
   useEffect(() => {
     if (authenticated) loadCustomerData();
   }, [authenticated, loadCustomerData]);
+
+  useEffect(() => {
+    if (authenticated) loadOrders();
+  }, [authenticated, loadOrders]);
+
+  useEffect(() => {
+    if (!authenticated || screen !== "orders") return undefined;
+    const timer = window.setInterval(loadOrders, 5000);
+    return () => window.clearInterval(timer);
+  }, [authenticated, screen, loadOrders]);
 
   const cartCount = cart.reduce((total, item) => total + item.quantity, 0);
   const filteredProducts = useMemo(() => {
@@ -169,24 +190,17 @@ function App() {
   };
 
   const handleQuantity = async (item, change) => {
-    const product = products.find(
-      (entry) =>
-        entry.id === item.productId ||
-        entry.id === item.id ||
-        entry.name.toLowerCase() === item.name.toLowerCase(),
-    );
-    if (change > 0) {
-      if (product?.id != null) {
-        try {
-          await api.addToCart(product.id);
-        } catch (error) {
-          notify(`Cart saved on this device; server sync failed: ${error.message}`, "info");
-        }
-      } else {
-        notify("Quantity updated on this device; product could not be matched to the catalog.", "info");
-      }
-    } else {
-      notify("Quantity updated on this device. Server cart editing is not available yet.", "info");
+    const productId = item.productId ?? item.id;
+    if (productId == null) {
+      notify("This cart item cannot be synchronized with the server.", "error");
+      return;
+    }
+    const nextQuantity = Math.max(0, item.quantity + change);
+    try {
+      await api.setCartQuantity(productId, nextQuantity);
+    } catch (error) {
+      notify(`Could not update cart: ${error.message}`, "error");
+      return;
     }
 
     updateCart((currentCart) =>
@@ -203,6 +217,47 @@ function App() {
     setAuthenticated(false);
     setScreen("home");
     notify("You have been signed out.");
+  };
+
+  const handleCheckout = async () => {
+    setCheckingOut(true);
+    try {
+      const keyName = "quickcart.checkoutIdempotencyKey";
+      const key = sessionStorage.getItem(keyName) ||
+        window.crypto?.randomUUID?.() ||
+        `${Date.now()}-${Math.random()}`;
+      sessionStorage.setItem(keyName, key);
+      const order = await api.createOrder(key);
+      sessionStorage.removeItem(keyName);
+      updateCart([]);
+      setScreen("orders");
+      try {
+        await api.payOrder(order.id, true);
+      } catch (error) {
+        await loadOrders();
+        notify(`Order #${order.id} was placed, but payment is still pending: ${error.message}`, "info");
+        return;
+      }
+      await loadOrders();
+      notify(`Payment confirmed for order #${order.id}.`);
+    } catch (error) {
+      notify(`Checkout failed: ${error.message}`, "error");
+    } finally {
+      setCheckingOut(false);
+    }
+  };
+
+  const handlePayOrder = async (orderId) => {
+    setPayingOrderId(orderId);
+    try {
+      await api.payOrder(orderId, true);
+      await loadOrders();
+      notify(`Payment confirmed for order #${orderId}.`);
+    } catch (error) {
+      notify(`Payment failed: ${error.message}`, "error");
+    } finally {
+      setPayingOrderId(null);
+    }
   };
 
   if (!authenticated) {
@@ -234,6 +289,9 @@ function App() {
           <button className={screen === "cart" ? "nav-link active" : "nav-link"} onClick={() => setScreen("cart")}>
             <ShoppingCart size={18} /> My cart
             {cartCount > 0 && <span className="nav-count">{cartCount}</span>}
+          </button>
+          <button className={screen === "orders" ? "nav-link active" : "nav-link"} onClick={() => setScreen("orders")}>
+            <Clock3 size={18} /> Order history
           </button>
           <button className={screen === "profile" ? "nav-link active" : "nav-link"} onClick={() => setScreen("profile")}>
             <CircleUserRound size={18} /> My profile
@@ -282,7 +340,8 @@ function App() {
             onOpenCart={() => setScreen("cart")}
           />
         )}
-        {screen === "cart" && <CartScreen cart={cart} onQuantity={handleQuantity} onShop={() => setScreen("home")} />}
+        {screen === "cart" && <CartScreen cart={cart} checkingOut={checkingOut} onCheckout={handleCheckout} onQuantity={handleQuantity} onShop={() => setScreen("home")} />}
+        {screen === "orders" && <OrdersScreen orders={orders} payingOrderId={payingOrderId} onPayOrder={handlePayOrder} onRefresh={loadOrders} onShop={() => setScreen("home")} />}
         {screen === "profile" && <ProfileScreen profile={profile} onSave={async (next) => {
           setProfile(next);
           saveProfile(next);
@@ -436,14 +495,25 @@ function ProductCard({ product, cart, adding, onAdd }) {
   );
 }
 
-function CartScreen({ cart, onQuantity, onShop }) {
+function CartScreen({ cart, checkingOut, onCheckout, onQuantity, onShop }) {
   const subtotal = cart.reduce((total, item) => total + item.price * item.quantity, 0);
   return (
     <div className="page-wrap inner-page">
       <div className="breadcrumb"><button onClick={onShop}>Shop</button><span>/</span><strong>My cart</strong></div>
       <div className="inner-heading"><div><div className="section-kicker">YOUR LITTLE HAUL</div><h1>Your <em>cart.</em></h1><p>{cart.length ? `${cart.reduce((sum, item) => sum + item.quantity, 0)} lovely thing${cart.reduce((sum, item) => sum + item.quantity, 0) === 1 ? "" : "s"} in here.` : "A little space for your everyday good."}</p></div><span className="inner-heading-icon"><ShoppingCart size={27} /></span></div>
-      {cart.length ? <div className="cart-layout"><div className="cart-items">{cart.map((item) => <article className="cart-row" key={item.id}><div className="cart-art">{productArt(item.category)}</div><div className="cart-item-name"><span>{item.category}</span><strong>{item.name}</strong><small>{money.format(item.price)} / each</small></div><div className="quantity-control"><button aria-label={`Remove one ${item.name}`} onClick={() => onQuantity(item, -1)}><Minus size={14} /></button><strong>{item.quantity}</strong><button aria-label={`Add one ${item.name}`} onClick={() => onQuantity(item, 1)}><Plus size={14} /></button></div><strong className="line-total">{money.format(item.price * item.quantity)}</strong></article>)}</div><aside className="order-summary"><span className="section-kicker">THE LITTLE DETAILS</span><h2>Order summary</h2><div className="summary-line"><span>Subtotal</span><strong>{money.format(subtotal)}</strong></div><div className="summary-line"><span>Delivery</span><span className="free-delivery">Calculated at checkout</span></div><div className="summary-total"><span>Total</span><strong>{money.format(subtotal)}</strong></div><button className="button primary checkout-button" onClick={() => window.alert("Checkout will be available when the ordering backend is ready.")}>Continue to checkout <ArrowRight size={17} /></button><div className="checkout-note"><LockKeyhole size={14} /> Checkout is coming soon</div></aside></div> : <div className="cart-empty"><div className="empty-emoji">🧺</div><h2>Nothing in your cart. Yet.</h2><p>There’s always room for one more good thing.</p><button className="button primary" onClick={onShop}>Find your everyday <ArrowRight size={16} /></button></div>}
+      {cart.length ? <div className="cart-layout"><div className="cart-items">{cart.map((item) => <article className="cart-row" key={item.id}><div className="cart-art">{productArt(item.category)}</div><div className="cart-item-name"><span>{item.category}</span><strong>{item.name}</strong><small>{money.format(item.price)} / each</small></div><div className="quantity-control"><button aria-label={`Remove one ${item.name}`} onClick={() => onQuantity(item, -1)}><Minus size={14} /></button><strong>{item.quantity}</strong><button aria-label={`Add one ${item.name}`} onClick={() => onQuantity(item, 1)}><Plus size={14} /></button></div><strong className="line-total">{money.format(item.price * item.quantity)}</strong></article>)}</div><aside className="order-summary"><span className="section-kicker">THE LITTLE DETAILS</span><h2>Order summary</h2><div className="summary-line"><span>Subtotal</span><strong>{money.format(subtotal)}</strong></div><div className="summary-line"><span>Delivery</span><span className="free-delivery">Mock checkout</span></div><div className="summary-total"><span>Total</span><strong>{money.format(subtotal)}</strong></div><button className="button primary checkout-button" disabled={checkingOut} onClick={onCheckout}>{checkingOut ? "Placing order…" : <>Pay and place order <ArrowRight size={17} /></>}</button><div className="checkout-note"><LockKeyhole size={14} /> Mock payment · stock is reserved at checkout</div></aside></div> : <div className="cart-empty"><div className="empty-emoji">🧺</div><h2>Nothing in your cart. Yet.</h2><p>There’s always room for one more good thing.</p><button className="button primary" onClick={onShop}>Find your everyday <ArrowRight size={16} /></button></div>}
       <footer className="page-footer"><span>© 2025 QUICKCART</span><span>GOOD THINGS, QUICKLY. <Leaf size={13} /></span></footer>
+    </div>
+  );
+}
+
+function OrdersScreen({ orders, payingOrderId, onPayOrder, onRefresh, onShop }) {
+  return (
+    <div className="page-wrap inner-page">
+      <div className="breadcrumb"><button onClick={onShop}>Shop</button><span>/</span><strong>Order history</strong></div>
+      <div className="inner-heading"><div><div className="section-kicker">FROM CART TO YOUR DOOR</div><h1>Your <em>orders.</em></h1><p>Order updates refresh automatically while this page is open.</p></div><button className="button" onClick={onRefresh}>Refresh</button></div>
+      {orders.length ? <div className="cart-items">{orders.map((order) => <article className="cart-row" key={order.id}><div className="cart-art"><ShoppingBasket size={22} /></div><div className="cart-item-name"><span>ORDER #{order.id} · PAYMENT {order.paymentStatus}</span><strong>{order.status.replaceAll("_", " ")}</strong><small>{order.items.map((item) => `${item.quantity} × ${item.name}`).join(", ")}</small>{order.paymentStatus === "PENDING" && <button className="text-button" disabled={payingOrderId === order.id} onClick={() => onPayOrder(order.id)}>{payingOrderId === order.id ? "Processing…" : "Retry mock payment"}</button>}</div><strong className="line-total">{money.format(order.totalAmount)}</strong></article>)}</div> : <div className="cart-empty"><div className="empty-emoji">🧾</div><h2>No orders just yet.</h2><p>Your first good thing is only a few taps away.</p><button className="button primary" onClick={onShop}>Browse products <ArrowRight size={16} /></button></div>}
+      <footer className="page-footer"><span>ORDER STATUS</span><span>PLACED → PACKING → PACKED → OUT FOR DELIVERY → DELIVERED</span></footer>
     </div>
   );
 }

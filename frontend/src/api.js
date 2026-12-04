@@ -14,8 +14,8 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, { method = "GET", body, authenticated = true } = {}) {
-  const headers = { Accept: "application/json" };
+async function request(path, { method = "GET", body, authenticated = true, extraHeaders = {} } = {}) {
+  const headers = { Accept: "application/json", ...extraHeaders };
   const token = localStorage.getItem(TOKEN_KEY);
 
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -70,8 +70,10 @@ export function normalizeProduct(row) {
     available:
       item?.active !== false &&
       row?.available !== false &&
-      Number(row?.onHandQuantity ?? row?.quantity ?? 1) > 0,
-    stock: row?.onHandQuantity ?? row?.quantity ?? null,
+      Number(row?.availableQuantity ?? (
+        Number(row?.onHandQuantity ?? row?.quantity ?? 1) - Number(row?.reservedQuantity ?? 0)
+      )) > 0,
+    stock: row?.availableQuantity ?? row?.onHandQuantity ?? row?.quantity ?? null,
   };
 }
 
@@ -169,15 +171,39 @@ export const api = {
     });
   },
 
+  async setCartQuantity(productId, quantity) {
+    return request(`/customer/cart/${productId}`, {
+      method: "PUT",
+      body: { quantity },
+    });
+  },
+
+  async createOrder(idempotencyKey) {
+    return request("/customer/orders", {
+      method: "POST",
+      extraHeaders: { "Idempotency-Key": idempotencyKey },
+    });
+  },
+
+  async payOrder(orderId, success = true) {
+    return request(`/customer/orders/${orderId}/payment`, {
+      method: "POST",
+      body: { success },
+    });
+  },
+
+  async orders() {
+    return request("/customer/orders");
+  },
+
+  async order(orderId) {
+    return request(`/customer/orders/${orderId}`);
+  },
+
   async addAddress({ latitude, longitude, isDefault = true }) {
-    const userId = getUserIdFromToken();
-    if (userId === null) {
-      throw new ApiError("Could not read the customer ID from the login token.");
-    }
     return request("/customer/add-address", {
       method: "POST",
       body: {
-        userId: Number(userId),
         lat: Number(latitude),
         lng: Number(longitude),
         isDefault,
