@@ -76,14 +76,4 @@ public class CustomerController {
 
         return ResponseEntity.ok().body(responses);
     }
-
-    @PutMapping("/cart/{productId}")
-    public ResponseEntity<Void> setCartQuantity(
-            @PathVariable long productId,
-            @Valid @RequestBody UpdateCartItemRequest request,
-            @AuthenticationPrincipal CustomUserDetails userDetails) {
-        customerService.setCartQuantity(userDetails.getId(), productId, request.quantity());
-        return ResponseEntity.noContent().build();
-    }
-
 }

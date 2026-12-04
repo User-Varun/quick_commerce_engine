@@ -202,33 +202,6 @@ public class CustomerService {
         return response;
     }
 
-    @Transactional
-    public void setCartQuantity(long userId, long productId, int quantity) {
-        CustomerProfile customer = customerRepository.findByUser_Id(userId)
-                .orElseThrow(() -> new CustomerNotFoundException("userId: " + userId));
-        CustomerCart cart = cartRepository.findByCustomerId(customer.getId())
-                .orElseThrow(() -> new CartNotFoundException(String.valueOf(customer.getId())));
-        CartItem item = cartItemRepository.findByCartIdAndProductId(cart.getId(), productId)
-                .orElseThrow(() -> new ProductNotFoundException(String.valueOf(productId)));
-
-        if (quantity == 0) {
-            cartItemRepository.delete(item);
-            return;
-        }
-
-        CustomerAddress address = getDefaultAddress(customer);
-        DarkStore store = darkStoreService.getNearestStore(address.getLatitude(), address.getLongitude())
-                .orElseThrow(() -> new DarkstoreNotFoundException("No store delivers to the default address"));
-        InventoryItem inventory = darkStoreInventoryRepository
-                .findByDarkStoreIdAndProductId(store.getId(), productId)
-                .orElseThrow(() -> new InventoryItemNotFoundException("productId: " + productId));
-        if (quantity > inventory.getOnHandQuantity() - inventory.getReservedQuantity()) {
-            throw new OutOfStockException(inventory.getProduct().getName() + " is out of stock");
-        }
-        item.setQuantity(quantity);
-        cartItemRepository.save(item);
-    }
-
     private CustomerAddress getDefaultAddress(CustomerProfile customer){
         return customer.getAddresses()
                 .stream()

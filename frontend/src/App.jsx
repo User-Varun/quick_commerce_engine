@@ -176,11 +176,14 @@ function App() {
     setPendingAdds((current) => new Set(current).add(product.id));
     try {
       await api.addToCart(product.id);
+
+      // Update local cart only if backend succeeds
+      updateCart((currentCart) => mergeCartItem(currentCart, product));
+
       notify(`${product.name} added to your cart.`);
     } catch (error) {
-      notify(`Saved on this device. Server cart sync failed: ${error.message}`, "info");
+      notify(error.message || "Unable to add product to cart.", "error");
     } finally {
-      updateCart((currentCart) => mergeCartItem(currentCart, product));
       setPendingAdds((current) => {
         const next = new Set(current);
         next.delete(product.id);
