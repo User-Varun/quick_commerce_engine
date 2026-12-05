@@ -6,11 +6,14 @@ import lombok.RequiredArgsConstructor;
 
 @Data
 public class LoginResponse {
-     private User user;
+     private String username;
+     private String email;
      private String accessToken;
 
-     public LoginResponse(User user , String accessToken){
+     public LoginResponse(String username , String email, String accessToken){
           this.accessToken = accessToken;
-          this.user = user;
+          this.email = email;
+          this.username = username;
+          // cart info , order info , address info
      }
 }

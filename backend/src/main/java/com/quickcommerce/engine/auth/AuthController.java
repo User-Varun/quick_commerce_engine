@@ -32,7 +32,11 @@ public class AuthController {
     public ResponseEntity<?> login(@Valid @RequestBody LoginRequest req){
         LoginResponse result = authService.login(req.getEmail() , req.getPassword());
 
-        return ResponseEntity.ok(Map.of("token" , result.getAccessToken()));
+        return ResponseEntity.ok(Map.of(
+                "username" , result.getUsername() ,
+                "email" , result.getEmail(),
+                "token" , result.getAccessToken()
+                ));
     }
 
     /*

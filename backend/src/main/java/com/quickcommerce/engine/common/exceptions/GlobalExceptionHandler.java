@@ -64,6 +64,11 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.NOT_FOUND , "NOT_FOUND" , ex.getMessage());
     }
 
+    @ExceptionHandler(CustomerAddressLimitException.class)
+    public ResponseEntity<ApiErrorResponse> handleCustomerAddressLimit(CustomerAddressLimitException ex) {
+        return error(HttpStatus.CONFLICT, "ADDRESS_LIMIT_REACHED", ex.getMessage());
+    }
+
 
 
     @ExceptionHandler(CustomerNotFoundException.class)

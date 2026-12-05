@@ -6,11 +6,9 @@ import com.quickcommerce.engine.common.exceptions.DuplicateEmailException;
 import com.quickcommerce.engine.common.exceptions.UserNotFoundException;
 import com.quickcommerce.engine.customer.model.CustomerCart;
 import com.quickcommerce.engine.customer.model.CustomerProfile;
-import com.quickcommerce.engine.customer.repository.CustomerCartRepository;
 import com.quickcommerce.engine.customer.repository.CustomerRepository;
 import com.quickcommerce.engine.user.model.User;
 import com.quickcommerce.engine.user.enums.Role;
-import com.quickcommerce.engine.auth.RefreshTokenRepository;
 import com.quickcommerce.engine.user.repository.UserRepository;
 import com.quickcommerce.engine.common.exceptions.security.JwtUtil;
 import jakarta.transaction.Transactional;
@@ -31,8 +29,6 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final JwtUtil jwtUtil;
-    private final RefreshTokenRepository refreshTokenRepository;
-    private final CustomerCartRepository customerCartRepository;
     private final CustomerRepository customerRepository;
 
 
@@ -83,7 +79,8 @@ public class AuthService {
 
         String accessToken = jwtUtil.generateToken(user);
 
-      return new LoginResponse(user , accessToken);
+
+      return new LoginResponse(user.getUsername() , user.getEmail() , accessToken);
     };
 
 

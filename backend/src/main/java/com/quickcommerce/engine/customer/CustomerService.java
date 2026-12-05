@@ -7,6 +7,7 @@ import com.quickcommerce.engine.customer.model.CustomerAddress;
 import com.quickcommerce.engine.customer.model.CustomerCart;
 import com.quickcommerce.engine.customer.model.CustomerProfile;
 import com.quickcommerce.engine.customer.repository.CartItemRepository;
+import com.quickcommerce.engine.customer.repository.CustomerAddressRepository;
 import com.quickcommerce.engine.customer.repository.CustomerCartRepository;
 import com.quickcommerce.engine.customer.repository.CustomerRepository;
 import com.quickcommerce.engine.darkstore.DarkStoreService;
@@ -15,6 +16,7 @@ import com.quickcommerce.engine.inventory.DarkStoreInventoryRepository;
 import com.quickcommerce.engine.inventory.model.InventoryItem;
 import com.quickcommerce.engine.product.model.Product;
 import com.quickcommerce.engine.product.ProductRepository;
+import com.quickcommerce.engine.user.model.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,11 +30,40 @@ public class CustomerService {
 
     private final ProductRepository productRepository;
     private final CustomerRepository customerRepository;
+    private final CustomerAddressRepository customerAddressRepository;
     private final CustomerCartRepository cartRepository;
     private final CartItemRepository cartItemRepository;
     private final DarkStoreService darkStoreService;
     private final DarkStoreInventoryRepository darkStoreInventoryRepository;
 
+    @Transactional(readOnly = true)
+    public CustomerProfileResponse getCustomerProfile(long customerId) {
+        CustomerProfile customer = customerRepository.findById(customerId)
+                .orElseThrow(() -> new CustomerNotFoundException("customerId: " + customerId));
+
+        CustomerAddress defaultAddress = customer.getAddresses().stream()
+                .filter(address -> Boolean.TRUE.equals(address.getIsDefault()))
+                .findFirst()
+                .orElse(null);
+
+        List<CustomerAddressResponse> addresses = customer.getAddresses().stream()
+                .map(address -> new CustomerAddressResponse(
+                        address.getId(),
+                        address.getLatitude(),
+                        address.getLongitude(),
+                        Boolean.TRUE.equals(address.getIsDefault())))
+                .toList();
+
+        CustomerDefaultAddressResponse addressResponse = defaultAddress == null
+                ? null
+                : new CustomerDefaultAddressResponse(
+                        defaultAddress.getId(),
+                        defaultAddress.getLatitude(),
+                        defaultAddress.getLongitude());
+
+        User user = customer.getUser();
+        return new CustomerProfileResponse(user.getUsername(), user.getEmail(), addressResponse, addresses);
+    }
 
     @Transactional
     public String addProductToCart(Long userId , AddToCartRequest request){
@@ -112,8 +143,12 @@ public class CustomerService {
         double lng = req.lng();
         boolean isDefault = req.isDefault();
 
-        CustomerProfile customerProfile = customerRepository.findByUser_Id(userId)
+        CustomerProfile customerProfile = customerRepository.findLockedByUserId(userId)
                 .orElseThrow(() -> new CustomerNotFoundException("userId: " + userId));
+
+        if (customerProfile.getAddresses().size() >= 3) {
+            throw new CustomerAddressLimitException("You can save up to 3 addresses.");
+        }
 
         if (customerProfile.getAddresses().isEmpty()) {
             isDefault = true;
@@ -134,6 +169,40 @@ public class CustomerService {
         customerRepository.save(customerProfile);
 
         return "address saved successfully";
+    }
+
+    @Transactional
+    public void setDefaultAddress(long customerId, long addressId) {
+        CustomerProfile customer = customerRepository.findById(customerId)
+                .orElseThrow(() -> new CustomerNotFoundException("customerId: " + customerId));
+        CustomerAddress selectedAddress = customer.getAddresses().stream()
+                .filter(address -> address.getId().equals(addressId))
+                .findFirst()
+                .orElseThrow(() -> new CustomerAddressNotFoundException(
+                        "Address not found for this customer"));
+
+        customer.getAddresses().forEach(address -> address.setIsDefault(address.equals(selectedAddress)));
+        customerRepository.save(customer);
+    }
+
+    @Transactional
+    public void deleteAddress(long userId, long addressId) {
+        CustomerProfile customer = customerRepository.findLockedByUserId(userId)
+                .orElseThrow(() -> new CustomerNotFoundException("userId: " + userId));
+        CustomerAddress address = customer.getAddresses().stream()
+                .filter(savedAddress -> savedAddress.getId().equals(addressId))
+                .findFirst()
+                .orElseThrow(() -> new CustomerAddressNotFoundException(
+                        "Address not found for this customer"));
+
+        boolean deletingDefault = Boolean.TRUE.equals(address.getIsDefault());
+        customer.getAddresses().remove(address);
+        if (deletingDefault) {
+            customer.getAddresses().stream()
+                    .findFirst()
+                    .ifPresent(nextDefault -> nextDefault.setIsDefault(true));
+        }
+        customerAddressRepository.delete(address);
     }
 
     @Transactional
@@ -183,6 +252,10 @@ public class CustomerService {
         CustomerProfile customer = customerRepository.findById(customerId)
                 .orElseThrow(() -> new CustomerNotFoundException("customer Id: " + customerId));
 
+        if (customer.getCart() == null) {
+            return List.of();
+        }
+
         List<CartItem> cartItems = customer.getCart().getItems();
 
         List<CartItemDto> response = new ArrayList<>();
@@ -202,6 +275,36 @@ public class CustomerService {
         return response;
     }
 
+    @Transactional
+    public void setCartQuantity(long customerId, long productId, int quantity) {
+        CustomerProfile customer = customerRepository.findById(customerId)
+                .orElseThrow(() -> new CustomerNotFoundException("customerId: " + customerId));
+        CustomerCart cart = cartRepository.findByCustomerId(customer.getId())
+                .orElseThrow(() -> new CartNotFoundException(String.valueOf(customer.getId())));
+        CartItem cartItem = cartItemRepository.findByCartIdAndProductId(cart.getId(), productId)
+                .orElseThrow(() -> new ProductNotFoundException("productId: " + productId));
+
+        if (quantity == 0) {
+            cartItemRepository.delete(cartItem);
+            return;
+        }
+
+        CustomerAddress address = getDefaultAddress(customer);
+        DarkStore store = darkStoreService.getNearestStore(address.getLatitude(), address.getLongitude())
+                .orElseThrow(() -> new DarkstoreNotFoundException(
+                        "No store delivers to the default address"));
+        InventoryItem inventory = darkStoreInventoryRepository
+                .findByDarkStoreIdAndProductId(store.getId(), productId)
+                .orElseThrow(() -> new InventoryItemNotFoundException("productId: " + productId));
+
+        if (quantity > inventory.getOnHandQuantity() - inventory.getReservedQuantity()) {
+            throw new OutOfStockException(inventory.getProduct().getName() + " is out of stock");
+        }
+
+        cartItem.setQuantity(quantity);
+        cartItemRepository.save(cartItem);
+    }
+
     private CustomerAddress getDefaultAddress(CustomerProfile customer){
         return customer.getAddresses()
                 .stream()
@@ -211,4 +314,6 @@ public class CustomerService {
                         "No default address found"
                 ));
     }
+
+
 }
