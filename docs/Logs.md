@@ -1,3 +1,10 @@
+# December 6, 2026
+- now goal is order module (customer order's i have to full-fill it )
+- working on place order method for customer's
+- skipping the delivery and pack tasks in this version, (will advance the internal state after some delay)
+- PLACED --> PACKING --> PACKED --> OUT_FOR_DELIVERY --> DELIVERED --> CANCELLED
+
+
 # December 5, 2026
 
 ## Frontend
