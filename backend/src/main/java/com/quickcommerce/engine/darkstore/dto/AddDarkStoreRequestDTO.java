@@ -5,7 +5,7 @@ import jakarta.validation.constraints.*;
 import lombok.Data;
 
 @Data
-public class AddDarkStoreRequest {
+public class AddDarkStoreRequestDTO {
 
     @NotNull
     private String name;

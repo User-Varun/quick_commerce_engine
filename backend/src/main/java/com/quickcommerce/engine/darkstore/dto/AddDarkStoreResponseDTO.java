@@ -5,11 +5,11 @@ import lombok.RequiredArgsConstructor;
 
 @Data
 @RequiredArgsConstructor
-public class AddDarkStoreResponse {
+public class AddDarkStoreResponseDTO {
 
     private long darkStoreId;
 
-    public AddDarkStoreResponse(long darkStoreId){
+    public AddDarkStoreResponseDTO(long darkStoreId){
         this.darkStoreId = darkStoreId;
     }
 

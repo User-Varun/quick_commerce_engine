@@ -1,4 +1,4 @@
-package com.quickcommerce.engine.darkstore;
+package com.quickcommerce.engine.darkstore.repository;
 
 import com.quickcommerce.engine.darkstore.model.DarkStore;
 import org.springframework.data.jpa.repository.JpaRepository;

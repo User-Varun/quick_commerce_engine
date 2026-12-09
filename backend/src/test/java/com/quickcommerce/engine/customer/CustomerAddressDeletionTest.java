@@ -5,7 +5,7 @@ import com.quickcommerce.engine.customer.model.CustomerAddress;
 import com.quickcommerce.engine.customer.model.CustomerProfile;
 import com.quickcommerce.engine.customer.repository.CustomerAddressRepository;
 import com.quickcommerce.engine.customer.repository.CustomerRepository;
-import com.quickcommerce.engine.user.enums.Role;
+import com.quickcommerce.engine.common.enums.Role;
 import com.quickcommerce.engine.user.model.User;
 import com.quickcommerce.engine.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;

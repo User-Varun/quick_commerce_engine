@@ -1,7 +1,7 @@
 package com.quickcommerce.engine.user.model;
 
 
-import com.quickcommerce.engine.user.enums.Role;
+import com.quickcommerce.engine.common.enums.Role;
 import jakarta.persistence.*;
 import lombok.Data;
 

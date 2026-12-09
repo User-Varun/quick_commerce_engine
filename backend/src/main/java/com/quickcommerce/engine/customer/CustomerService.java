@@ -12,10 +12,8 @@ import com.quickcommerce.engine.customer.repository.CustomerCartRepository;
 import com.quickcommerce.engine.customer.repository.CustomerRepository;
 import com.quickcommerce.engine.darkstore.DarkStoreService;
 import com.quickcommerce.engine.darkstore.model.DarkStore;
-import com.quickcommerce.engine.inventory.DarkStoreInventoryRepository;
-import com.quickcommerce.engine.inventory.model.InventoryItem;
-import com.quickcommerce.engine.product.model.Product;
-import com.quickcommerce.engine.product.ProductRepository;
+import com.quickcommerce.engine.darkstore.model.Product;
+import com.quickcommerce.engine.darkstore.repository.ProductRepository;
 import com.quickcommerce.engine.user.model.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -34,7 +32,6 @@ public class CustomerService {
     private final CustomerCartRepository cartRepository;
     private final CartItemRepository cartItemRepository;
     private final DarkStoreService darkStoreService;
-    private final DarkStoreInventoryRepository darkStoreInventoryRepository;
 
     @Transactional(readOnly = true)
     public CustomerProfileResponse getCustomerProfile(long customerId) {
@@ -90,14 +87,13 @@ public class CustomerService {
                         "No store delivers to the default address"));
 
 
-        // check if item present in the inventory at nearest darkstore
-        InventoryItem item = darkStoreInventoryRepository
-                .findByDarkStoreIdAndProductId(darkStore.getId() , request.getProductId())
-                .orElseThrow(() -> new InventoryItemNotFoundException(
+        Product product = productRepository
+                .findByDarkStoreIdAndIdAndActiveTrue(darkStore.getId(), request.getProductId())
+                .orElseThrow(() -> new ProductNotFoundException(
                         "productId: " + request.getProductId()));
 
-        if (item.getOnHandQuantity() - item.getReservedQuantity() < request.getQuantity()) {
-            throw new OutOfStockException(item.getProduct().getName() + " is out of stock");
+        if (product.getOnHandQuantity() < request.getQuantity()) {
+            throw new OutOfStockException(product.getName() + " is out of stock");
         }
 
 
@@ -113,8 +109,8 @@ public class CustomerService {
 
         if(cartItem != null){
             int nextQuantity = cartItem.getQuantity() + request.getQuantity();
-            if (nextQuantity > item.getOnHandQuantity() - item.getReservedQuantity()) {
-                throw new OutOfStockException(item.getProduct().getName() + " is out of stock");
+            if (nextQuantity > product.getOnHandQuantity()) {
+                throw new OutOfStockException(product.getName() + " is out of stock");
             }
             cartItem.setQuantity(nextQuantity);
 
@@ -124,10 +120,6 @@ public class CustomerService {
 
             cartItem.setQuantity(request.getQuantity());
             cartItem.setCart(cart);
-
-            Product product = productRepository.findById(request.getProductId())
-                    .orElseThrow(() -> new ProductNotFoundException(String.valueOf(request.getProductId())));
-
             cartItem.setProduct(product);
         }
 
@@ -220,24 +212,18 @@ public class CustomerService {
         DarkStore darkStore = darkStoreService.getNearestStore(lat , lng)
                 .orElseThrow(() -> new DarkstoreNotFoundException("lat and lng :" + lat + " " + lng));
 
-        // get all products from that darkstore
-        List<InventoryItem> items = darkStoreInventoryRepository.findAllByDarkStoreId(darkStore.getId())
-                .orElseThrow(() -> new ProductNotFoundException("no products found at the darkstore"));
-
-
         List<GetProductsResponse> responses = new ArrayList<>();
-
-        items.forEach((item) -> {
+        productRepository.findByDarkStoreIdAndActiveTrue(darkStore.getId()).forEach(product -> {
             GetProductsResponse temp = new GetProductsResponse();
 
-            temp.setDarkStoreId(item.getDarkStore().getId());
-            temp.setProductId(item.getProduct().getId());
-            temp.setName(item.getProduct().getName());
-            temp.setPrice(item.getProduct().getPrice());
-            temp.setCategory(item.getProduct().getCategory());
-            temp.setOnHandQuantity(item.getOnHandQuantity());
-            temp.setReservedQuantity(item.getReservedQuantity());
-            temp.setAvailableQuantity(item.getOnHandQuantity() - item.getReservedQuantity());
+            temp.setDarkStoreId(product.getDarkStore().getId());
+            temp.setProductId(product.getId());
+            temp.setName(product.getName());
+            temp.setPrice(product.getPrice());
+            temp.setCategory("General");
+            temp.setOnHandQuantity(product.getOnHandQuantity());
+            temp.setReservedQuantity(product.getReservedQuantity());
+            temp.setAvailableQuantity(product.getOnHandQuantity());
 
              responses.add(temp);
         });
@@ -266,7 +252,7 @@ public class CustomerService {
             temp.setItemId(item.getId());
             temp.setProductId(item.getProduct().getId());
             temp.setName(item.getProduct().getName());
-            temp.setCategory(item.getProduct().getCategory());
+            temp.setCategory("General");
             temp.setPrice(item.getProduct().getPrice());
             temp.setQuantity(item.getQuantity());
 
@@ -293,12 +279,12 @@ public class CustomerService {
         DarkStore store = darkStoreService.getNearestStore(address.getLatitude(), address.getLongitude())
                 .orElseThrow(() -> new DarkstoreNotFoundException(
                         "No store delivers to the default address"));
-        InventoryItem inventory = darkStoreInventoryRepository
-                .findByDarkStoreIdAndProductId(store.getId(), productId)
-                .orElseThrow(() -> new InventoryItemNotFoundException("productId: " + productId));
+        Product product = productRepository
+                .findByDarkStoreIdAndIdAndActiveTrue(store.getId(), productId)
+                .orElseThrow(() -> new ProductNotFoundException("productId: " + productId));
 
-        if (quantity > inventory.getOnHandQuantity() - inventory.getReservedQuantity()) {
-            throw new OutOfStockException(inventory.getProduct().getName() + " is out of stock");
+        if (quantity > product.getOnHandQuantity()) {
+            throw new OutOfStockException(product.getName() + " is out of stock");
         }
 
         cartItem.setQuantity(quantity);

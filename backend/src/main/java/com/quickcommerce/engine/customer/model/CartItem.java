@@ -1,6 +1,7 @@
 package com.quickcommerce.engine.customer.model;
 
-import com.quickcommerce.engine.product.model.Product;
+
+import com.quickcommerce.engine.darkstore.model.Product;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
@@ -8,7 +9,7 @@ import lombok.Setter;
 @Entity
 @Getter
 @Setter
-@Table(name = "cart_item" , uniqueConstraints = {
+@Table(name = "cart_items" , uniqueConstraints = {
         @UniqueConstraint(
                 columnNames = {"cart_id" , "product_id"}
         )

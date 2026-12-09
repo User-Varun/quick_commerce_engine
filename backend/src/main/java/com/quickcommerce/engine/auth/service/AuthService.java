@@ -8,7 +8,7 @@ import com.quickcommerce.engine.customer.model.CustomerCart;
 import com.quickcommerce.engine.customer.model.CustomerProfile;
 import com.quickcommerce.engine.customer.repository.CustomerRepository;
 import com.quickcommerce.engine.user.model.User;
-import com.quickcommerce.engine.user.enums.Role;
+import com.quickcommerce.engine.common.enums.Role;
 import com.quickcommerce.engine.user.repository.UserRepository;
 import com.quickcommerce.engine.common.exceptions.security.JwtUtil;
 import jakarta.transaction.Transactional;
@@ -43,24 +43,29 @@ public class AuthService {
 
         user.setPassword_hash(passwordEncoder.encode(req.getPassword()));
 
-        user.setRole(Role.CUSTOMER);  // by default customer
-
+        user.setRole(Role.fromString(req.getRole()));
 
         user.setActive(true);// set to true
         // save the user first
         User savedUser = userRepository.save(user);
 
 
-        // then also create the customer profile at register (using this endpoint, other roles eg. packer , delivery driver must be created using sperate endpoints or i'll introduce role, figure this out later
-        CustomerProfile customerProfile = new CustomerProfile();
-        customerProfile.setUser(savedUser);
+        // if user role is sys admin, he doesn't need any additional info, will configure just endpoint access
 
-        CustomerCart cart = new CustomerCart();
-        cart.setCustomer(customerProfile);
-        customerProfile.setCart(cart);
 
-        // only save the customer profile (casecade.all will auto create in customerCart
-        customerRepository.save(customerProfile);
+        if(user.getRole() == Role.CUSTOMER) {
+            // then also create the customer profile at register (using this endpoint, other roles eg. packer , delivery driver must be created using sperate endpoints or i'll introduce role, figure this out later
+            CustomerProfile customerProfile = new CustomerProfile();
+            customerProfile.setUser(savedUser);
+
+            CustomerCart cart = new CustomerCart();
+            cart.setCustomer(customerProfile);
+            customerProfile.setCart(cart);
+
+            // only save the customer profile (casecade.all will auto create in customerCart
+            customerRepository.save(customerProfile);
+        }
+
 
     }
 

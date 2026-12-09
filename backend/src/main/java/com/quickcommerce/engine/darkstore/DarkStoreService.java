@@ -1,9 +1,17 @@
 package com.quickcommerce.engine.darkstore;
 
-import com.quickcommerce.engine.darkstore.dto.AddDarkStoreRequest;
+import com.quickcommerce.engine.common.exceptions.DarkstoreNotFoundException;
+import com.quickcommerce.engine.common.exceptions.InvalidArgumentException;
+import com.quickcommerce.engine.customer.repository.CustomerRepository;
+import com.quickcommerce.engine.darkstore.dto.AddDarkStoreRequestDTO;
 import com.quickcommerce.engine.customer.dto.GetNearestStoreRequest;
-import com.quickcommerce.engine.darkstore.dto.AddDarkStoreResponse;
+import com.quickcommerce.engine.darkstore.dto.AddDarkStoreResponseDTO;
+import com.quickcommerce.engine.darkstore.dto.AddProductRequestDTO;
+import com.quickcommerce.engine.darkstore.dto.AddProductResponseDTO;
 import com.quickcommerce.engine.darkstore.model.DarkStore;
+import com.quickcommerce.engine.darkstore.model.Product;
+import com.quickcommerce.engine.darkstore.repository.DarkStoreRepository;
+import com.quickcommerce.engine.darkstore.repository.ProductRepository;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -18,8 +26,10 @@ import java.util.Optional;
 public class DarkStoreService {
 
     private final DarkStoreRepository darkStoreRepository;
+    private final CustomerRepository customerRepository;
+    private final ProductRepository productRepository;
 
-    public AddDarkStoreResponse addDarkStore(AddDarkStoreRequest request){
+    public AddDarkStoreResponseDTO addDarkStore(AddDarkStoreRequestDTO request){
         DarkStore ds = new DarkStore();
 
         ds.setName(request.getName());
@@ -30,7 +40,7 @@ public class DarkStoreService {
 
         DarkStore saved  = darkStoreRepository.save(ds);
 
-        return new AddDarkStoreResponse(saved.getId());
+        return new AddDarkStoreResponseDTO(saved.getId());
     }
 
 
@@ -86,5 +96,57 @@ public class DarkStoreService {
                 * Math.sin(lngDifference / 2) * Math.sin(lngDifference / 2);
 
         return earthRadiusMeters * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+
+    // implement
+    // 1. addProductToDarkSTore
+    public AddProductResponseDTO addProductInDarkStore(AddProductRequestDTO req){
+
+        if(req.getQuantity() < 0) throw new InvalidArgumentException("quantity cannot be less than 0");
+        if(req.getPrice() < 0) throw new InvalidArgumentException("price cannot be less than zero");
+
+        Product existingProduct = productRepository.
+                findByDarkStoreIdAndNameAndActiveTrue(req.getDarkStoreId(), req.getName())
+                .orElse(null);
+
+        AddProductResponseDTO response = new AddProductResponseDTO();
+
+            if (existingProduct != null) {
+
+                response.setProductId(existingProduct.getId());
+                response.setDarkstoreId(existingProduct.getDarkStore().getId());
+                response.setName(existingProduct.getName());
+                response.setOnHandQuantity(String.valueOf(existingProduct.getOnHandQuantity()));
+                response.setPrice(existingProduct.getPrice());
+
+                return response;
+            }
+
+
+        DarkStore darkStore = darkStoreRepository.findById(req.getDarkStoreId())
+                .orElseThrow(() -> new DarkstoreNotFoundException(" " + req.getDarkStoreId()));
+
+
+
+        Product product = new Product();
+        product.setActive(true);
+        product.setDarkStore(darkStore);
+        product.setName(req.getName());
+        product.setOnHandQuantity(req.getQuantity());
+        product.setReservedQuantity(0); // Required because @Column(nullable = false)
+        product.setPrice(req.getPrice());
+
+        Product savedProduct = productRepository.save(product);
+
+
+        // reusing the response dto object
+        response.setProductId(savedProduct.getId());
+        response.setDarkstoreId(savedProduct.getDarkStore().getId());
+        response.setName(savedProduct.getName());
+        response.setOnHandQuantity(String.valueOf(savedProduct.getOnHandQuantity()));
+        response.setPrice(savedProduct.getPrice());
+
+        return response;
     }
 }

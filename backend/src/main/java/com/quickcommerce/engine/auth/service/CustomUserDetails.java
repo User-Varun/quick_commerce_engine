@@ -1,9 +1,7 @@
 package com.quickcommerce.engine.auth.service;
 
-import com.quickcommerce.engine.user.enums.Role;
 import com.quickcommerce.engine.user.model.User;
 import lombok.Data;
-import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;

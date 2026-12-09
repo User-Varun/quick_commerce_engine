@@ -2,12 +2,11 @@ package com.quickcommerce.engine.darkstore.model;
 
 import jakarta.persistence.*;
 import lombok.Data;
-
 import java.math.BigDecimal;
 
 @Entity
 @Data
-@Table(name = "dark_store")
+@Table(name = "dark_stores")
 public class DarkStore {
 
     @Id
@@ -27,6 +26,7 @@ public class DarkStore {
 
     @Column(name = "delivery_radius_meters" , nullable = false)
     private Integer deliveryRadiusMeters;
+
 
     @Column(nullable = false)
     private Boolean active;

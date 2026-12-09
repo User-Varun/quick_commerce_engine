@@ -4,7 +4,7 @@ import com.quickcommerce.engine.common.exceptions.CustomerNotFoundException;
 import com.quickcommerce.engine.common.exceptions.UserNotFoundException;
 import com.quickcommerce.engine.customer.model.CustomerProfile;
 import com.quickcommerce.engine.customer.repository.CustomerRepository;
-import com.quickcommerce.engine.user.enums.Role;
+import com.quickcommerce.engine.common.enums.Role;
 import com.quickcommerce.engine.user.model.User;
 import com.quickcommerce.engine.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;

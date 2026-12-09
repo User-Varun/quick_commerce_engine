@@ -1,5 +1,6 @@
 package com.quickcommerce.engine.customer.model;
 
+import com.quickcommerce.engine.order.model.Order;
 import com.quickcommerce.engine.user.model.User;
 import jakarta.persistence.*;
 import lombok.Getter;
@@ -44,5 +45,8 @@ public class CustomerProfile {
     )
     private CustomerCart cart;
 
+
+    @OneToMany(mappedBy = "customer" , cascade = CascadeType.ALL)
+    private List<Order> orders = new ArrayList<>();
 
 }

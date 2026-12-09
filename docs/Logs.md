@@ -1,3 +1,28 @@
+# December 9, 2026
+- place order , getOrders methods are implemented 
+- frontend shows profile , customer's orders, can place order.
+- separated the endpoints to public, customer, system-admin(for all all darkstore,product crud, for now.)
+## Pending work 
+- currently login logs out after 15min(from backend, token expire), need refresh token implementation.
+- the status (from placed to delivered or canceled --> in this version just simulate this by chaning status after certain dely , in version2 will implement full packer and delivery assignments.) is not currently implemented(to-do)
+- create a small gui for system admin endpoints, so it's easy to create, just html pages and some react inside the frontend code.
+- adding tests for checking the correctness of the code, will also help in the ci later.
+
+
+# December 8, 2026
+- darkstore has inventory , inventory has items(inventoryItem) that's what i'm going for.
+
+
+# December 7, 2026
+- deleted product module, inventory module 
+- can get rid of inventory too coz it's redundent as well
+- so game plan :- first refactor inventory(id + darkStoreId + listOfInventoryItem) + inventoryItem(currently in inventory)
+- created a mess, customer should interact with inventoryItems using dto and not product
+- product is not need , it's redundent, inventory can do the job of that.
+- change the name of inventoryItem to Inventory coz it hold (inventory records)
+- changed the layouts of the db schema so update docs too(later).
+
+
 # December 6, 2026
 - now goal is order module (customer order's i have to full-fill it )
 - working on place order method for customer's

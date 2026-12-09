@@ -134,6 +134,22 @@ export const api = {
     });
   },
 
+  placeOrder(orderItems, darkStoreId, addressId) {
+    return request("/orders", {
+      method: "PUT",
+      body: {
+        orderItems,
+        darkStoreId,
+        addressId,
+      },
+      authenticated: true,
+    });
+  },
+
+  getOrders() {
+    return request("/orders", { authenticated: true });
+  },
+
   logout() {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);

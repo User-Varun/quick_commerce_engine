@@ -50,12 +50,12 @@ public class SecurityConfig {
                 .sessionManagement(sess -> sess.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(
                         auth ->
-                                auth.requestMatchers(
-                                                "/api/auth/login",
-                                                "/api/auth/register")
-                                        .permitAll()
-                                        .anyRequest()
-                                        .authenticated())
+                                auth
+                                        .requestMatchers("/api/auth/login", "/api/auth/register").permitAll()
+                                        .requestMatchers("/api/customer/**", "/api/orders/**").hasRole("CUSTOMER")
+                                        .requestMatchers("/api/dark-stores/**").hasRole("SYSTEM_ADMIN")
+                                        .anyRequest().denyAll()
+                )
                 .addFilterBefore(jwtAuthFilter , UsernamePasswordAuthenticationFilter.class);
 
         return http.build();

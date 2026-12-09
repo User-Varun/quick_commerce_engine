@@ -4,7 +4,6 @@ package com.quickcommerce.engine.common.exceptions;
 import com.quickcommerce.engine.common.dto.ApiErrorResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -80,6 +79,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(OutOfStockException.class)
     public ResponseEntity<ApiErrorResponse> handleOutOfStock(OutOfStockException ex){
         return error(HttpStatus.CONFLICT , "OUT_OF_STOCK" , ex.getMessage());
+    }
+
+    @ExceptionHandler(InvalidArgumentException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidArgument(InvalidArgumentException ex){
+        return error(HttpStatus.BAD_REQUEST , "INVALID_ARGUMENT" , ex.getMessage());
+    }
+
+    @ExceptionHandler(InsufficientStockException.class)
+    public ResponseEntity<ApiErrorResponse> handleInSufficientStock(InsufficientStockException ex){
+        return error(HttpStatus.BAD_REQUEST , "INSUFFICIENT_STOCK" , ex.getMessage());
     }
 
 

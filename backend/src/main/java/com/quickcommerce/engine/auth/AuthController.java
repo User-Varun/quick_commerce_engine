@@ -21,7 +21,11 @@ public class AuthController {
 
     private final AuthService authService;
 
-
+    /**
+     * if role not given, by default customer will be the role.
+     * @param req
+     * @return
+     */
     @PostMapping("/register")
     public ResponseEntity<String> register(@Valid @RequestBody RegisterRequest req){
         authService.register(req);

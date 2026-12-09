@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   MapPin,
-  Menu,
+  ClipboardList,
+  LogOut,
   Minus,
   Plus,
   Search,
@@ -37,10 +38,16 @@ export default function HomePage({ user, onLogout }) {
   const [cart, setCart] = useState([]);
   const [loading, setLoading] = useState(true);
   const [contentView, setContentView] = useState("store");
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [orders, setOrders] = useState([]);
+  const [loadingOrders, setLoadingOrders] = useState(false);
+  const [ordersError, setOrdersError] = useState("");
   const [addressForm, setAddressForm] = useState({ lat: "", lng: "" });
   const [busyProduct, setBusyProduct] = useState(null);
   const [busyAddress, setBusyAddress] = useState(false);
   const [savingAddress, setSavingAddress] = useState(false);
+  const [placingOrder, setPlacingOrder] = useState(false);
+  const [placedOrder, setPlacedOrder] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -64,6 +71,22 @@ export default function HomePage({ user, onLogout }) {
       return false;
     } finally {
       if (showLoading) setLoading(false);
+    }
+  }
+
+  async function loadOrders() {
+    setLoadingOrders(true);
+    setOrdersError("");
+    try {
+      const customerOrders = await api.getOrders();
+      if (!Array.isArray(customerOrders)) {
+        throw new Error("The server returned an invalid order history.");
+      }
+      setOrders(customerOrders);
+    } catch (requestError) {
+      setOrdersError(requestError.message || "Unable to load your order history.");
+    } finally {
+      setLoadingOrders(false);
     }
   }
 
@@ -173,10 +196,61 @@ export default function HomePage({ user, onLogout }) {
     }
   }
 
+  async function placeOrder() {
+    if (!defaultAddress) {
+      setError("Add a default delivery address before placing your order.");
+      return;
+    }
+    if (!cart.length) {
+      setError("Your cart is empty.");
+      return;
+    }
+
+    const darkStoreId = products[0]?.darkStoreId;
+    if (!darkStoreId) {
+      setError("Could not determine the nearest dark store.");
+      return;
+    }
+
+    setPlacingOrder(true);
+    setError("");
+    setNotice("");
+    setPlacedOrder(null);
+    try {
+      const response = await api.placeOrder(
+        cart.map((item) => ({
+          productId: item.productId,
+          quantity: item.quantity,
+          unitPrice: item.price,
+        })),
+        darkStoreId,
+        defaultAddress.id,
+      );
+      setPlacedOrder(response);
+      setCart([]);
+      setNotice(`Order #${response.orderId} placed successfully.`);
+      await loadData();
+      if (contentView === "orders") await loadOrders();
+    } catch (requestError) {
+      setError(requestError.message || "Could not place your order.");
+    } finally {
+      setPlacingOrder(false);
+    }
+  }
+
   return (
     <main className="home-page">
       <header className="home-header">
-        <a className="home-brand" href="#" aria-label="QuickCart home">
+        <a
+          className="home-brand"
+          href="/"
+          aria-label="QuickCart home"
+          onClick={(event) => {
+            event.preventDefault();
+            setContentView("store");
+            setProfileMenuOpen(false);
+          }}
+        >
           <span className="home-brand-mark"><ShoppingBasket size={25} /></span>
           <span>quickcart</span>
         </a>
@@ -214,16 +288,57 @@ export default function HomePage({ user, onLogout }) {
         </label>
 
         <div className="home-header-actions">
-          <button
-            className={`home-profile-button ${contentView === "profile" ? "selected" : ""}`}
-            type="button"
-            onClick={() => setContentView(contentView === "profile" ? "store" : "profile")}
-            aria-pressed={contentView === "profile"}
-            aria-label="Show profile and saved addresses"
-          >
-            <Menu size={22} />
-            <span>Profile</span>
-          </button>
+          <div className="home-profile">
+            <button
+              className={`home-profile-button ${profileMenuOpen ? "selected" : ""}`}
+              type="button"
+              onClick={() => setProfileMenuOpen((isOpen) => !isOpen)}
+              aria-haspopup="menu"
+              aria-expanded={profileMenuOpen}
+              aria-label="Open account menu"
+            >
+              <UserRound size={21} />
+            </button>
+            {profileMenuOpen && (
+              <div className="home-profile-menu" role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setContentView("profile");
+                    setProfileMenuOpen(false);
+                  }}
+                >
+                  <UserRound size={17} />
+                  Profile
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setContentView("orders");
+                    setProfileMenuOpen(false);
+                    loadOrders();
+                  }}
+                >
+                  <ClipboardList size={17} />
+                  Orders
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="home-profile-signout"
+                  onClick={() => {
+                    setProfileMenuOpen(false);
+                    onLogout();
+                  }}
+                >
+                  <LogOut size={17} />
+                  Sign out
+                </button>
+              </div>
+            )}
+          </div>
           <button
             className={`home-cart-button ${contentView === "cart" ? "selected" : ""}`}
             type="button"
@@ -242,6 +357,15 @@ export default function HomePage({ user, onLogout }) {
         {(error || notice) && (
           <div className={error ? "home-feedback form-error" : "home-feedback home-notice"} role="status">
             {error || notice}
+          </div>
+        )}
+
+        {placedOrder && contentView === "cart" && (
+          <div className="placed-order-card">
+            <strong>Order #{placedOrder.orderId} confirmed</strong>
+            <span>
+              Status: {placedOrder.status} | Total: {currency.format(placedOrder.totalAmount)}
+            </span>
           </div>
         )}
 
@@ -361,6 +485,61 @@ export default function HomePage({ user, onLogout }) {
               </>
             )}
           </section>
+        ) : contentView === "orders" ? (
+          <section className="cart-content">
+            <div className="cart-content-heading">
+              <div>
+                <p className="home-eyebrow">YOUR ACCOUNT</p>
+                <h1>Orders</h1>
+                <p className="inventory-subtitle">Your recent orders.</p>
+              </div>
+              <ClipboardList size={30} />
+            </div>
+            {loadingOrders ? (
+              <div className="nearby-empty-state" role="status">Loading your orders...</div>
+            ) : ordersError ? (
+              <div className="nearby-empty-state">
+                <strong>Could not load your orders</strong>
+                <p>{ordersError}</p>
+                <button type="button" className="button primary" onClick={loadOrders}>
+                  Try again
+                </button>
+              </div>
+            ) : orders.length ? (
+              <div className="order-history-list">
+                {orders.map((order) => (
+                  <article className="order-history-card" key={order.orderId}>
+                    <div className="order-history-heading">
+                      <strong>Order #{order.orderId}</strong>
+                      <span>{order.status}</span>
+                    </div>
+                    <small>{new Date(order.createdAt).toLocaleString()}</small>
+                    <ul>
+                      {order.orderItems.map((item, itemIndex) => (
+                        <li key={`${item.productId}-${itemIndex}`}>
+                          <span>{item.productName} × {item.quantity}</span>
+                          <strong>{currency.format(item.unitPrice * item.quantity)}</strong>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="order-history-total">
+                      <span>Total</span>
+                      <strong>{currency.format(order.totalAmount)}</strong>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <div className="nearby-empty-state">
+                <ClipboardList size={30} />
+                <strong>No orders to show yet</strong>
+                <p>Your completed checkouts will appear here.</p>
+                <button type="button" className="button primary" onClick={() => setContentView("store")}>
+                  Browse products
+                </button>
+              </div>
+            )}
+          </section>
         ) : contentView === "cart" ? (
           <section className="cart-content">
             <div className="cart-content-heading">
@@ -415,6 +594,14 @@ export default function HomePage({ user, onLogout }) {
                   <span>Subtotal</span>
                   <strong>{currency.format(cartTotal)}</strong>
                   <small>Delivery and taxes are calculated at checkout.</small>
+                  <button
+                    type="button"
+                    className="button primary place-order-button"
+                    disabled={placingOrder || !defaultAddress}
+                    onClick={placeOrder}
+                  >
+                    {placingOrder ? "Placing order..." : "Place order"}
+                  </button>
                 </div>
               </div>
             ) : (
