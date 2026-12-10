@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Client } from "@stomp/stompjs";
 import {
   MapPin,
   ClipboardList,
@@ -42,6 +43,9 @@ export default function HomePage({ user, onLogout }) {
   const [orders, setOrders] = useState([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [ordersError, setOrdersError] = useState("");
+  const [ordersLive, setOrdersLive] = useState(false);
+  const ordersRef = useRef([]);
+  const ordersRequestRef = useRef(null);
   const [addressForm, setAddressForm] = useState({ lat: "", lng: "" });
   const [busyProduct, setBusyProduct] = useState(null);
   const [busyAddress, setBusyAddress] = useState(false);
@@ -50,6 +54,15 @@ export default function HomePage({ user, onLogout }) {
   const [placedOrder, setPlacedOrder] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    if (!error && !notice) return undefined;
+    const timeout = window.setTimeout(() => {
+      setError("");
+      setNotice("");
+    }, 5000);
+    return () => window.clearTimeout(timeout);
+  }, [error, notice]);
 
   async function loadData(showLoading = false) {
     if (showLoading) setLoading(true);
@@ -74,25 +87,118 @@ export default function HomePage({ user, onLogout }) {
     }
   }
 
-  async function loadOrders() {
-    setLoadingOrders(true);
-    setOrdersError("");
+  async function cancelOrder(orderId) {
+    setError("");
+    setNotice("");
     try {
-      const customerOrders = await api.getOrders();
-      if (!Array.isArray(customerOrders)) {
-        throw new Error("The server returned an invalid order history.");
-      }
-      setOrders(customerOrders);
+      const update = await api.cancelOrder(orderId);
+      setOrders((currentOrders) => currentOrders.map((order) =>
+        order.orderId === update.orderId
+          ? { ...order, status: update.status, statusUpdatedAt: update.updatedAt }
+          : order,
+      ));
+      setNotice(`Order #${orderId} cancelled.`);
     } catch (requestError) {
-      setOrdersError(requestError.message || "Unable to load your order history.");
+      setError(requestError.message || "Could not cancel this order.");
+    }
+  }
+
+  async function loadOrders({ showLoading = false } = {}) {
+    if (ordersRequestRef.current) return ordersRequestRef.current;
+
+    const showInitialLoading = showLoading && ordersRef.current.length === 0;
+    if (showInitialLoading) setLoadingOrders(true);
+    setOrdersError("");
+    const request = (async () => {
+      try {
+        const customerOrders = await api.getOrders();
+        if (!Array.isArray(customerOrders)) {
+          throw new Error("The server returned an invalid order history.");
+        }
+        setOrders((currentOrders) => {
+          const currentById = new Map(currentOrders.map((order) => [order.orderId, order]));
+          return customerOrders.map((order) => {
+            const current = currentById.get(order.orderId);
+            if (!current) return order;
+            const currentTimestamp = Date.parse(current.statusUpdatedAt || current.createdAt);
+            const responseTimestamp = Date.parse(order.statusUpdatedAt || order.createdAt);
+            return currentTimestamp > responseTimestamp
+              ? {
+                  ...order,
+                  status: current.status,
+                  statusUpdatedAt: current.statusUpdatedAt,
+                  updatedAt: current.updatedAt,
+                }
+              : order;
+          });
+        });
+      } catch (requestError) {
+        setOrdersError(requestError.message || "Unable to load your order history.");
+      } finally {
+        if (showInitialLoading) setLoadingOrders(false);
+      }
+    })();
+
+    ordersRequestRef.current = request;
+    try {
+      await request;
     } finally {
-      setLoadingOrders(false);
+      ordersRequestRef.current = null;
     }
   }
 
   useEffect(() => {
     loadData(true);
   }, []);
+
+  useEffect(() => {
+    ordersRef.current = orders;
+  }, [orders]);
+
+  useEffect(() => {
+    if (contentView !== "orders") return undefined;
+
+    loadOrders({ showLoading: true });
+    const client = new Client({
+      brokerURL: import.meta.env.VITE_WS_URL || "ws://localhost:8080/ws",
+      reconnectDelay: 5000,
+      heartbeatIncoming: 10000,
+      heartbeatOutgoing: 10000,
+      beforeConnect: async () => {
+        const token = await api.getFreshAccessToken();
+        client.connectHeaders = { Authorization: `Bearer ${token}` };
+      },
+      onConnect: () => {
+        setOrdersLive(true);
+        loadOrders();
+        client.subscribe("/user/queue/orders", (message) => {
+          try {
+            const update = JSON.parse(message.body);
+            if (!ordersRef.current.some((order) => order.orderId === update.orderId)) {
+              loadOrders();
+              return;
+            }
+            setOrders((currentOrders) => currentOrders.map((order) =>
+              order.orderId === update.orderId
+                ? { ...order, status: update.status, statusUpdatedAt: update.updatedAt }
+                : order,
+            ));
+          } catch {
+            setOrdersError("Received an invalid live order update.");
+          }
+        });
+      },
+      onDisconnect: () => setOrdersLive(false),
+      onWebSocketClose: () => setOrdersLive(false),
+      onStompError: () => setOrdersLive(false),
+    });
+
+    client.activate();
+    return () => {
+      setOrdersLive(false);
+      void client.deactivate();
+    };
+  }, [contentView]);
 
   const filteredProducts = useMemo(() => {
     const search = query.trim().toLowerCase();
@@ -318,7 +424,6 @@ export default function HomePage({ user, onLogout }) {
                   onClick={() => {
                     setContentView("orders");
                     setProfileMenuOpen(false);
-                    loadOrders();
                   }}
                 >
                   <ClipboardList size={17} />
@@ -491,43 +596,65 @@ export default function HomePage({ user, onLogout }) {
               <div>
                 <p className="home-eyebrow">YOUR ACCOUNT</p>
                 <h1>Orders</h1>
-                <p className="inventory-subtitle">Your recent orders.</p>
+                <p className="inventory-subtitle">
+                  Simulated fulfillment · {ordersLive ? "Live updates connected" : "Connecting to live updates…"}
+                </p>
               </div>
               <ClipboardList size={30} />
             </div>
-            {loadingOrders ? (
+            {loadingOrders && orders.length === 0 ? (
               <div className="nearby-empty-state" role="status">Loading your orders...</div>
+            ) : orders.length ? (
+              <>
+                {ordersError && (
+                  <p className="form-error orders-refresh-error" role="status">
+                    Could not refresh order history: {ordersError}
+                  </p>
+                )}
+                <div className="order-history-list">
+                  {orders.map((order) => (
+                    <article className="order-history-card" key={order.orderId}>
+                      <div className="order-history-heading">
+                        <strong>Order #{order.orderId}</strong>
+                        <span>{order.status}</span>
+                      </div>
+                      <small>{new Date(order.createdAt).toLocaleString()}</small>
+                      <ul>
+                        {order.orderItems.map((item, itemIndex) => (
+                          <li key={`${item.productId}-${itemIndex}`}>
+                            <span>{item.productName} × {item.quantity}</span>
+                            <strong>{currency.format(item.unitPrice * item.quantity)}</strong>
+                          </li>
+                        ))}
+                      </ul>
+                      <div className="order-history-total">
+                        <span>Total</span>
+                        <strong>{currency.format(order.totalAmount)}</strong>
+                      </div>
+                      {order.status === "PLACED" && (
+                        <button
+                          type="button"
+                          className="order-cancel-button"
+                          onClick={() => cancelOrder(order.orderId)}
+                        >
+                          Cancel order
+                        </button>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              </>
             ) : ordersError ? (
               <div className="nearby-empty-state">
                 <strong>Could not load your orders</strong>
                 <p>{ordersError}</p>
-                <button type="button" className="button primary" onClick={loadOrders}>
+                <button
+                  type="button"
+                  className="button primary"
+                  onClick={() => loadOrders({ showLoading: true })}
+                >
                   Try again
                 </button>
-              </div>
-            ) : orders.length ? (
-              <div className="order-history-list">
-                {orders.map((order) => (
-                  <article className="order-history-card" key={order.orderId}>
-                    <div className="order-history-heading">
-                      <strong>Order #{order.orderId}</strong>
-                      <span>{order.status}</span>
-                    </div>
-                    <small>{new Date(order.createdAt).toLocaleString()}</small>
-                    <ul>
-                      {order.orderItems.map((item, itemIndex) => (
-                        <li key={`${item.productId}-${itemIndex}`}>
-                          <span>{item.productName} × {item.quantity}</span>
-                          <strong>{currency.format(item.unitPrice * item.quantity)}</strong>
-                        </li>
-                      ))}
-                    </ul>
-                    <div className="order-history-total">
-                      <span>Total</span>
-                      <strong>{currency.format(order.totalAmount)}</strong>
-                    </div>
-                  </article>
-                ))}
               </div>
             ) : (
               <div className="nearby-empty-state">

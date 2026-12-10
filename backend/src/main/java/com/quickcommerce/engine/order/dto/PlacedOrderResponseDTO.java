@@ -17,6 +17,7 @@ public class PlacedOrderResponseDTO {
     private Status status;
     private double totalAmount;
     private Instant createdAt;
+    private Instant statusUpdatedAt;
     List<OrderItemDTO> orderItems = new ArrayList<>();
 
 }

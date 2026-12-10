@@ -14,17 +14,22 @@ import com.quickcommerce.engine.darkstore.repository.DarkStoreRepository;
 import com.quickcommerce.engine.darkstore.model.DarkStore;
 import com.quickcommerce.engine.darkstore.repository.ProductRepository;
 import com.quickcommerce.engine.order.dto.OrderItemDTO;
+import com.quickcommerce.engine.order.dto.OrderStatusUpdateDTO;
 import com.quickcommerce.engine.order.dto.PlaceOrderRequestDTO;
 import com.quickcommerce.engine.order.dto.PlacedOrderResponseDTO;
+import com.quickcommerce.engine.order.event.OrderStatusChangedEvent;
 import com.quickcommerce.engine.order.model.Order;
 import com.quickcommerce.engine.order.model.OrderItem;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
 
 @Service
 @RequiredArgsConstructor
@@ -37,6 +42,14 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final CustomerCartRepository customerCartRepository;
     private final CartItemRepository cartItemRepository;
+    private final ApplicationEventPublisher eventPublisher;
+    private final OrderFulfillmentService orderFulfillmentService;
+
+    @Value("${orders.simulation.step-delay-ms:10000}")
+    private long stepDelayMs;
+
+    @Value("${orders.simulation.cancellation-rate:0.0}")
+    private double simulationCancellationRate;
 
 
     @Transactional
@@ -68,6 +81,13 @@ public class OrderService {
         order.setAddress(address);
         order.setStatus(Status.PLACED);
         order.setCreatedAt(Instant.now());
+        order.setStatusUpdatedAt(order.getCreatedAt());
+        order.setNextStatusAt(order.getCreatedAt().plusMillis(stepDelayMs));
+        if (simulationCancellationRate < 0 || simulationCancellationRate > 1) {
+            throw new IllegalStateException("orders.simulation.cancellation-rate must be between 0 and 1.");
+        }
+        order.setSimulationCancellation(
+                ThreadLocalRandom.current().nextDouble() < simulationCancellationRate);
 
         // 3. Validate darkstore stock, reserve items, decrease onHandQuantity, and map OrderItems
         List<OrderItem> orderItems = request.getOrderItems()
@@ -114,6 +134,9 @@ public class OrderService {
         order.setTotalAmount(totalAmount);
 
         Order savedOrder = orderRepository.save(order);
+        eventPublisher.publishEvent(new OrderStatusChangedEvent(
+                savedOrder.getCustomer().getUser().getEmail(),
+                new OrderStatusUpdateDTO(savedOrder.getId(), savedOrder.getStatus(), savedOrder.getCreatedAt())));
 
         customerCartRepository.findByCustomerId(customer.getId()).ifPresent(cart -> {
             cartItemRepository.deleteAll(cart.getItems());
@@ -129,6 +152,7 @@ public class OrderService {
         response.setStatus(savedOrder.getStatus());
         response.setTotalAmount(savedOrder.getTotalAmount());
         response.setCreatedAt(savedOrder.getCreatedAt());
+        response.setStatusUpdatedAt(savedOrder.getStatusUpdatedAt());
 
         List<OrderItemDTO> itemDTOs = savedOrder.getOrderItems()
                 .stream()
@@ -164,6 +188,7 @@ public class OrderService {
                     response.setStatus(order.getStatus());
                     response.setTotalAmount(order.getTotalAmount());
                     response.setCreatedAt(order.getCreatedAt());
+                    response.setStatusUpdatedAt(order.getStatusUpdatedAt());
 
                     List<OrderItemDTO> itemDTOs = order.getOrderItems()
                             .stream()
@@ -180,5 +205,9 @@ public class OrderService {
                     return response;
                 })
                 .toList();
+    }
+
+    public OrderStatusUpdateDTO cancelOrder(CustomUserDetails user, long orderId) {
+        return orderFulfillmentService.cancelOrder(user, orderId);
     }
 }

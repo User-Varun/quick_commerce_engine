@@ -55,7 +55,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(JwtAuthException.class)
     public ResponseEntity<ApiErrorResponse> handleJwtAuthException(JwtAuthException ex){
-        return error(HttpStatus.NOT_FOUND , "NOT_FOUND" , ex.getMessage());
+        return error(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", ex.getMessage());
     }
 
     @ExceptionHandler(CustomerAddressNotFoundException.class)

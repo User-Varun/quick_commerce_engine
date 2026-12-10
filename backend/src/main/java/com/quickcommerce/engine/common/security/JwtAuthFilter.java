@@ -1,8 +1,6 @@
 package com.quickcommerce.engine.common.security;
 
-import com.quickcommerce.engine.common.exceptions.JwtAuthException;
 import com.quickcommerce.engine.common.exceptions.security.JwtUtil;
-import com.quickcommerce.engine.user.repository.UserRepository;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -18,8 +16,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 
 /**
@@ -29,12 +25,11 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class JwtAuthFilter extends OncePerRequestFilter {
 
-    private final UserRepository userRepository;
     private final JwtUtil jwtUtil;
     private final UserDetailsService userDetailsService;
 
-    // public paths ( will add more later)
-    private final Set<String> PUBLIC_PATHS = new HashSet<>(List.of("/api/auth/login" ,"api/auth/register"));
+    private static final Set<String> PUBLIC_PATHS =
+            Set.of("/api/auth/login", "/api/auth/register", "/api/auth/refresh");
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException , IOException{
@@ -42,7 +37,8 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
 
         // check if it's one of the public paths
-        String path = request.getServletPath();
+        String contextPath = request.getContextPath();
+        String path = request.getRequestURI().substring(contextPath.length());
         if(PUBLIC_PATHS.contains(path)){
             filterChain.doFilter(request , response);
             return;
@@ -60,7 +56,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             try{
                 email = jwtUtil.extractEmail(jwt);
             }catch (JwtException ex){
-               throw new JwtAuthException("Expired or invalid token");
+                SecurityContextHolder.clearContext();
+                response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Expired or invalid token");
+                return;
             }
         }
         // load user and authenticate it and set it in security context

@@ -40,9 +40,18 @@ public class Order {
     @Column(nullable = false)
     private double totalAmount;
 
+    @Column(name = "next_status_at")
+    private Instant nextStatusAt;
+
+    @Column(name = "simulation_cancellation", nullable = false, columnDefinition = "boolean default false")
+    private boolean simulationCancellation;
+
     @OneToMany(mappedBy = "order" , cascade = CascadeType.ALL)
     private List<OrderItem> orderItems = new ArrayList<>();
 
 
     private Instant createdAt;
+
+    @Column(name = "status_updated_at")
+    private Instant statusUpdatedAt;
 }

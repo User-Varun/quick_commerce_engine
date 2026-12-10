@@ -2,6 +2,7 @@ package com.quickcommerce.engine.order;
 
 import com.quickcommerce.engine.auth.service.CustomUserDetails;
 import com.quickcommerce.engine.order.dto.PlaceOrderRequestDTO;
+import com.quickcommerce.engine.order.dto.OrderStatusUpdateDTO;
 import com.quickcommerce.engine.order.dto.PlacedOrderResponseDTO;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -29,5 +30,12 @@ public class OrderController {
     public ResponseEntity<List<PlacedOrderResponseDTO>> getOrders(
             @AuthenticationPrincipal CustomUserDetails user) {
         return ResponseEntity.ok(orderService.getOrders(user));
+    }
+
+    @PostMapping("/{orderId}/cancel")
+    public ResponseEntity<OrderStatusUpdateDTO> cancelOrder(
+            @PathVariable long orderId,
+            @AuthenticationPrincipal CustomUserDetails user) {
+        return ResponseEntity.ok(orderService.cancelOrder(user, orderId));
     }
 }

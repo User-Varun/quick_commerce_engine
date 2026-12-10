@@ -8,6 +8,8 @@ import com.quickcommerce.engine.customer.dto.GetNearestStoreRequest;
 import com.quickcommerce.engine.darkstore.dto.AddDarkStoreResponseDTO;
 import com.quickcommerce.engine.darkstore.dto.AddProductRequestDTO;
 import com.quickcommerce.engine.darkstore.dto.AddProductResponseDTO;
+import com.quickcommerce.engine.darkstore.dto.AdminDarkStoreDTO;
+import com.quickcommerce.engine.darkstore.dto.AdminProductDTO;
 import com.quickcommerce.engine.darkstore.model.DarkStore;
 import com.quickcommerce.engine.darkstore.model.Product;
 import com.quickcommerce.engine.darkstore.repository.DarkStoreRepository;
@@ -15,11 +17,13 @@ import com.quickcommerce.engine.darkstore.repository.ProductRepository;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.RequestBody;
 
 import java.math.BigDecimal;
 import java.util.Map;
 import java.util.Optional;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -41,6 +45,34 @@ public class DarkStoreService {
         DarkStore saved  = darkStoreRepository.save(ds);
 
         return new AddDarkStoreResponseDTO(saved.getId());
+    }
+
+    @Transactional(readOnly = true)
+    public List<AdminDarkStoreDTO> getAllDarkStores() {
+        return darkStoreRepository.findAllByOrderByIdAsc().stream()
+                .map(store -> new AdminDarkStoreDTO(
+                        store.getId(),
+                        store.getName(),
+                        store.getLatitude(),
+                        store.getLongitude(),
+                        store.getDeliveryRadiusMeters(),
+                        store.getActive()))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<AdminProductDTO> getAllProducts() {
+        return productRepository.findAllWithDarkStore().stream()
+                .map(product -> new AdminProductDTO(
+                        product.getId(),
+                        product.getDarkStore().getId(),
+                        product.getDarkStore().getName(),
+                        product.getName(),
+                        product.getOnHandQuantity(),
+                        product.getReservedQuantity(),
+                        product.getPrice(),
+                        product.isActive()))
+                .toList();
     }
 
 

@@ -1,3 +1,13 @@
+# December 10, 2026
+- added refresh token functionality (backend and integrated into frontend, have to sign in 30 days now)
+- implemented simulated live updates (status changes via worker in given delays) and websocket calls displays the current status for order status(placed -> packed -> deliverd etc )
+- implemented cancel order functionality.
+- add system admin dashboard (when login as admin role ) to view and create darkstore and products 
+
+## Pending work
+- adding tests for checking the correctness of the code, will also help in the ci later.
+
+
 # December 9, 2026
 - place order , getOrders methods are implemented 
 - frontend shows profile , customer's orders, can place order.

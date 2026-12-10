@@ -51,7 +51,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(
                         auth ->
                                 auth
-                                        .requestMatchers("/api/auth/login", "/api/auth/register").permitAll()
+                                        .requestMatchers("/api/auth/login", "/api/auth/register", "/api/auth/refresh").permitAll()
+                                        .requestMatchers("/ws").permitAll()
                                         .requestMatchers("/api/customer/**", "/api/orders/**").hasRole("CUSTOMER")
                                         .requestMatchers("/api/dark-stores/**").hasRole("SYSTEM_ADMIN")
                                         .anyRequest().denyAll()
