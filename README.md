@@ -1,64 +1,96 @@
-# Quick Commerce Engine
+# Quick Commerce Engine — V1
 
-Spring Boot 4 / Java 17 backend and React/Vite customer app for a hyperlocal dark-store ordering demo.
+A hyperlocal quick-commerce demo built with a Spring Boot REST API, PostgreSQL, and a React/Vite frontend. Customers can browse products from the nearest eligible dark store, manage a cart and saved delivery coordinates, place orders, and follow simulated fulfillment through live STOMP/WebSocket updates. A small system-admin interface can list and create dark stores and add products to a store.
 
-## What works
+V1 simulates fulfillment; it does not dispatch real packers or delivery partners. It does not include online/mock payment processing.
 
-- JWT registration/login, customer profile bootstrap, saved delivery coordinates, nearest eligible store lookup, product browsing, and cart.
-- Checkout validates the selected store's stock and reserves inventory in a database transaction. A required `Idempotency-Key` makes retries return the same order; customer and inventory rows are locked to prevent duplicate checkouts and overselling.
-- Mock payment supports `PENDING`, `SUCCESS`, and `FAILED`. Failed payments cancel the order and release stock.
-- A background worker simulates packing and delivery status changes. The customer order-history page receives live status updates over authenticated WebSocket/STOMP.
-- Maven tests use an in-memory H2 database. A concurrent test verifies idempotency and inventory reservation.
+## What V1 includes
+
+- Customer registration and login with JWT access tokens and an HttpOnly refresh-token cookie.
+- Customer profile, up to three saved coordinate addresses, default-address selection, nearby inventory, and cart operations.
+- Checkout that validates the customer address and store/product association, snapshots item names/prices, and updates reserved stock in a database transaction.
+- Customer order history and cancellation while an order is still `PLACED`.
+- A scheduled fulfillment simulator: `PLACED → PACKING → PACKED → OUT_FOR_DELIVERY → DELIVERED`, with optional cancellation selected at checkout.
+- Customer-private order status events over STOMP/WebSocket; REST history is used for initial load and recovery.
+- System-admin-only endpoints and UI for listing/creating dark stores and listing/adding products.
+
+## Technology
+
+- Backend: Java 17, Spring Boot, Spring Security, Spring Data JPA, PostgreSQL, JWT, STOMP/WebSocket.
+- Frontend: React, Vite, `@stomp/stompjs`.
+- Backend tests: Maven/JUnit with an in-memory H2 database.
 
 ## Run locally
 
-Start PostgreSQL:
+Prerequisites: Java 17, Node.js/npm, and Docker Compose.
 
-```sh
-docker compose up -d postgres
-```
+1. Start PostgreSQL from the repository root:
 
-Run the backend:
+   ```sh
+   docker compose up -d postgres
+   ```
+
+   The backend's local datasource settings are configured to connect to this Compose database. To use another PostgreSQL instance, override the `spring.datasource.*` settings with your environment.
+
+2. Start the backend:
+
+   ```sh
+   cd backend
+   ./mvnw spring-boot:run
+   ```
+
+   The API listens on `http://localhost:8080`.
+
+3. In a second terminal, start the frontend:
+
+   ```sh
+   cd frontend
+   npm install
+   npm run dev
+   ```
+
+   Open `http://localhost:5173`. The frontend defaults to `http://localhost:8080/api` and `ws://localhost:8080/ws`. Set `VITE_API_BASE_URL` or `VITE_WS_URL` in the frontend environment to override these URLs.
+
+The backend permits the local frontend origin `http://localhost:5173`; update the CORS and WebSocket origin settings if you change it. The refresh cookie is configured as `Secure` and `SameSite=None`; non-local deployments should use HTTPS.
+
+### Admin access
+
+Public registration always creates a `CUSTOMER`; clients cannot grant themselves staff roles. There is no admin-account creation endpoint or built-in admin seed. A `SYSTEM_ADMIN` account must be provisioned through a trusted bootstrap/database process. After signing in with that account, the admin UI opens automatically. The server independently enforces the admin role on admin APIs.
+
+### Build and test
 
 ```sh
 cd backend
 ./mvnw test
-./mvnw spring-boot:run
 ```
-
-Run the customer app in another terminal:
 
 ```sh
 cd frontend
-npm install
-npm run dev
+npm run build
 ```
 
-The Vite app expects the API at `http://localhost:8080/api` by default; set `VITE_API_BASE_URL` to override it.
+## Runtime configuration
 
-## Local demo setup
+The simulator settings in `backend/src/main/resources/application.properties` are:
 
-Public registration always creates a customer account. System-admin accounts must be provisioned through a trusted process. After a system admin signs in, the frontend opens a small admin page that lists dark stores and products and supports creating stores and adding products. The page uses `GET /api/dark-stores`, `GET /api/dark-stores/products`, `POST /api/dark-stores`, and `POST /api/dark-stores/add`; all require `ROLE_SYSTEM_ADMIN`. The product form is prefilled with the ID when a store is created. Customers can then save latitude/longitude within that store's configured delivery radius.
+| Property | Default | Meaning |
+|---|---:|---|
+| `orders.simulation.poll-interval-ms` | `1000` | How often the scheduled worker checks for due orders. |
+| `orders.simulation.step-delay-ms` | `10000` | Delay before each simulated status transition. |
+| `orders.simulation.cancellation-rate` | `0.0` | Probability from `0.0` to `1.0` that an order is marked for simulated cancellation at checkout. |
+| `app.frontend-origin` | `http://localhost:5173` | Allowed WebSocket frontend origin. |
 
-Customer endpoints:
+Use environment-managed credentials and strong, separate JWT signing secrets outside local development. Do not commit real credentials or signing keys.
 
-| Method | Path | Purpose |
-|---|---|---|
-| `POST` | `/api/auth/register`, `/api/auth/login` | Customer account and JWT |
-| `POST` | `/api/customer/add-address` | Save coordinates (`lat`, `lng`, `isDefault`) |
-| `GET` | `/api/customer/products` | Available inventory at the nearest eligible store |
-| `GET` / `POST` / `PUT` | `/api/customer/cart`, `/api/customer/add-to-cart`, `/api/customer/cart/{productId}` | View, add, or update/remove cart items (`quantity: 0` removes) |
-| `POST` | `/api/customer/orders` | Checkout; send `Idempotency-Key` header |
-| `POST` | `/api/customer/orders/{id}/payment` | Mock payment, e.g. `{"success":true}` |
-| `GET` | `/api/customer/orders` | Order history |
-| `GET` | `/api/customer/orders/{id}` | Order status and items |
+## Documentation
 
-After checkout, the simulated worker moves orders through `PLACED → PACKING → PACKED → OUT_FOR_DELIVERY → DELIVERED`. Each step's delay is configurable with `orders.simulation.step-delay-ms` (default 10 seconds); the worker checks for due orders every `orders.simulation.poll-interval-ms` (default 1 second). Set `orders.simulation.cancellation-rate` between `0.0` and `1.0` to choose a simulated cancellation outcome once at checkout (default `0.0`); customers may also cancel while an order is still `PLACED`. Cancellation restores reserved inventory. Delivery clears the reservation while keeping the already-decremented on-hand quantity. The schedule is persisted on each order, so pending progress survives application restarts.
+See [Operations and Database Schema](docs/OPERATIONS_AND_SCHEMA.md) for the implemented HTTP/WebSocket operations, access roles, request shapes, data model, and V1 limitations.
 
-The Orders view loads an initial snapshot through `GET /api/orders` and receives subsequent events from `/ws`, subscribing to `/user/queue/orders`. STOMP `CONNECT` requires the current bearer access token. Set `VITE_WS_URL` to the WebSocket endpoint when the backend is not at `ws://localhost:8080/ws`. Order status messages are sent only to the owning customer's private queue.
+## V1 boundaries and known limitations
 
-## Safe scope cuts for a short deadline
-
-Finish and demo the single customer-to-delivery flow first. Safely defer OAuth2, Redis, Elasticsearch, Nginx/hosting, Jenkins, JMeter, real payment integration, and a multi-role staff UI with punch-in, worker pools, and assignment management. These add infrastructure or separate workflows without proving the core checkout and stock-safety requirements.
-
-The background worker is a status simulator, not a real packer/rider assignment system. WebSocket events are transient notifications; REST order history is the recovery snapshot if the customer is disconnected. Also deferred: customer address CRUD beyond saving coordinates, full admin/store-manager CRUD, staff-role authorization, durable event delivery, and deployment hardening. Do not present these as implemented.
+- Fulfillment is simulated; there are no packer/rider accounts, punch-in flows, assignments, picking, or delivery confirmations.
+- No payment endpoint, payment state, or payment table is implemented.
+- Admin functionality is limited to listing and creating stores and listing/adding products. There is no edit/deactivate/delete UI or store-manager API.
+- Address operations support adding coordinates, changing the default, and deleting; there is no address-edit endpoint.
+- Checkout is transactional, but it does not currently implement a backend idempotency key or pessimistic product-row locking. Duplicate submissions and competing checkouts are not guaranteed to be deduplicated or protected from overselling.
+- Redis, Elasticsearch, OAuth2, Nginx, CI/CD, load testing, and production deployment configuration are not included.
